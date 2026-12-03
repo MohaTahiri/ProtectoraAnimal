@@ -1,175 +1,170 @@
 package dao;
 
+import dao.AdopcionDao;
+import dao.AdoptanteDao;
+import dao.AnimalDao;
+import dao.Validaciones;
+import excepciones.AlmacenamientoException;
 import excepciones.DatosInvalidosException;
+import excepciones.EntidadDuplicadaException;
 import excepciones.EntidadNoEncontradaException;
+import excepciones.OperacionNoPermitidaException;
 import excepciones.ProtectoraException;
-import jakarta.json.bind.Jsonb;
-import jakarta.json.bind.JsonbBuilder;
-import jakarta.json.bind.JsonbConfig;
-import jakarta.json.bind.JsonbException;
 import modelo.Adopcion;
+import modelo.Animal;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.IOException;
 import java.lang.reflect.Type;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Implementación de AdopcionDao que guarda los datos en el fichero "adopciones.json"
- * usando JSON-B (Tema 4, apartado 4.3.5).
+ * Implementación de AdopcionDao que guarda los datos en "adopciones.json" con JSON-B.
  *
- * El fichero contiene un array JSON con todos los objetos. Como es un fichero
- * de acceso secuencial (Tema 3, 3.9.1), cada operación lee la lista entera,
- * la modifica en memoria y reescribe el fichero completo.
+ * Un fichero JSON no tiene claves ajenas, así que esta clase recibe los DAO de
+ * animales y adoptantes y comprueba ella misma que las referencias existen
+ * (lo que en la base de datos hace la restricción FOREIGN KEY).
  */
 public class AdopcionDaoJson implements AdopcionDao {
 
-    /**
-     * Tema 4, 4.3.5.1 - Borrado de tipos (type erasure): no existe
-     * List<Adopcion>.class, así que se crea una subclase anónima de ArrayList<Adopcion>
-     * que sí recuerda el tipo, y getGenericSuperclass() se lo pasa a JSON-B.
-     */
     private static final Type TIPO_LISTA =
             new ArrayList<Adopcion>() {}.getClass().getGenericSuperclass();
 
     private final Path archivo;
+    private final AnimalDao animales;
+    private final AdoptanteDao adoptantes;
 
-    /**
-     * Objeto JSON-B (Tema 4, 4.3.5). Se configura con formato (pretty print)
-     * para que el fichero sea legible por personas (Tema 4, 4.3.4.1).
-     */
-    private final Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withFormatting(true));
-
-    /** Usa el directorio "datos" (ruta relativa al directorio de trabajo). */
-    public AdopcionDaoJson() {
-        this(Path.of("datos"));
-    }
-
-    public AdopcionDaoJson(Path directorio) {
-        if (directorio == null) {
-            throw new IllegalArgumentException("El directorio no puede ser null");
-        }
+    public AdopcionDaoJson(Path directorio, AnimalDao animales, AdoptanteDao adoptantes) {
+        Validaciones.requerirNoNulo(directorio, "El directorio");
+        Validaciones.requerirNoNulo(animales, "El DAO de animales");
+        Validaciones.requerirNoNulo(adoptantes, "El DAO de adoptantes");
         this.archivo = directorio.resolve("adopciones.json");
+        this.animales = animales;
+        this.adoptantes = adoptantes;
     }
 
-    // =====================================================================
-    // Lectura y escritura del fichero JSON
-    // =====================================================================
+    // ---------------- lectura / escritura ----------------
 
-    /** Unmarshalling: JSON -> lista de objetos. */
-    private List<Adopcion> leer() throws ProtectoraException {
-        try {
-            if (!Files.exists(archivo) || Files.size(archivo) == 0) {
-                return new ArrayList<>();
-            }
-            // try-with-resources: el lector se cierra solo (Tema 3, 3.4.3)
-            try (BufferedReader lector = Files.newBufferedReader(archivo)) {
-                List<Adopcion> lista = jsonb.fromJson(lector, TIPO_LISTA);
-                if (lista == null) {
-                    return new ArrayList<>();
-                }
-                return lista;
-            }
-        } catch (IOException | JsonbException e) {
-            // Tema 3, 3.4.2 opción 5: envolver en una checked propia SIN perder la causa
-            throw new ProtectoraException("Error al leer el fichero " + archivo, e);
-        }
+    private List<Adopcion> leer() throws AlmacenamientoException {
+        List<Adopcion> lista = AlmacenamientoJson.leer(archivo, TIPO_LISTA);
+        return lista == null ? new ArrayList<>() : lista;
     }
 
-    /** Marshalling: lista de objetos -> JSON. Reescribe el fichero entero. */
-    private void guardar(List<Adopcion> lista) throws ProtectoraException {
-        try {
-            Files.createDirectories(archivo.toAbsolutePath().getParent());
-            try (BufferedWriter escritor = Files.newBufferedWriter(archivo)) {
-                jsonb.toJson(lista, escritor);
-            }
-        } catch (IOException | JsonbException e) {
-            throw new ProtectoraException("Error al guardar el fichero " + archivo, e);
-        }
+    private void guardar(List<Adopcion> lista) throws AlmacenamientoException {
+        AlmacenamientoJson.guardar(archivo, lista);
     }
 
-    /** Devuelve la posición en la lista del objeto con ese ID, o -1 si no está. */
-    private int buscarPosicion(List<Adopcion> lista, String id) {
+    private static int buscarPosicion(List<Adopcion> lista, String id) {
         for (int i = 0; i < lista.size(); i++) {
-            if (lista.get(i).getId().equals(id)) {
+            if (id.equals(lista.get(i).getId())) {
                 return i;
             }
         }
         return -1;
     }
 
-    private void comprobarNoNulo(Adopcion adopcion) throws DatosInvalidosException {
-        if (adopcion == null || adopcion.getId() == null) {
-            throw new DatosInvalidosException("La adopción y su ID son obligatorios");
+    private static void comprobar(Adopcion adopcion) {
+        Validaciones.requerirNoNulo(adopcion, "La adopción");
+        Validaciones.requerirTexto(adopcion.getId(), "El id de la adopción");
+        Validaciones.requerirTexto(adopcion.getAnimalId(), "El animal de la adopción");
+        Validaciones.requerirTexto(adopcion.getAdoptanteId(), "El adoptante de la adopción");
+        Validaciones.requerirNoNulo(adopcion.getFecha(), "La fecha de la adopción");
+    }
+
+    /** Equivale a la comprobación de claves ajenas de la base de datos. */
+    private void comprobarReferencias(Adopcion adopcion) throws ProtectoraException {
+        if (animales.buscarPorId(adopcion.getAnimalId()).isEmpty()) {
+            throw new DatosInvalidosException("La adopción referencia un animal que no existe: "
+                    + adopcion.getAnimalId());
+        }
+        if (adoptantes.buscarPorId(adopcion.getAdoptanteId()).isEmpty()) {
+            throw new DatosInvalidosException("La adopción referencia un adoptante que no existe: "
+                    + adopcion.getAdoptanteId());
         }
     }
 
-    // =====================================================================
-    // CRUD
-    // =====================================================================
+    // ---------------- CRUD ----------------
 
+    /*
+     * Orden de las comprobaciones = el de la base de datos: primero id repetido,
+     * después claves ajenas. Las referencias se comprueban FUERA de los bloques
+     * synchronized de esta clase: consultan a los DAO de animales y adoptantes, que a
+     * su vez consultan a este, y si se hiciera con el cerrojo cogido podría
+     * producirse un interbloqueo (deadlock) entre hilos.
+     */
     @Override
     public void crear(Adopcion adopcion) throws ProtectoraException {
-        comprobarNoNulo(adopcion);
+        comprobar(adopcion);
+        if (buscarPorId(adopcion.getId()).isPresent()) {
+            throw new EntidadDuplicadaException("Ya existe una adopción con el id " + adopcion.getId());
+        }
+        comprobarReferencias(adopcion);
+        insertar(adopcion);
+    }
+
+    private synchronized void insertar(Adopcion adopcion) throws ProtectoraException {
         List<Adopcion> lista = leer();
         if (buscarPosicion(lista, adopcion.getId()) != -1) {
-            throw new DatosInvalidosException("Ya existe una adopción con el ID " + adopcion.getId());
+            throw new EntidadDuplicadaException("Ya existe una adopción con el id " + adopcion.getId());
         }
         lista.add(adopcion);
         guardar(lista);
     }
 
     @Override
-    public Adopcion buscarPorId(String id) throws ProtectoraException {
+    public synchronized Optional<Adopcion> buscarPorId(String id) throws ProtectoraException {
+        Validaciones.requerirTexto(id, "El id");
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, id);
-        if (posicion == -1) {
-            throw new EntidadNoEncontradaException("No existe una adopción con el ID " + id);
-        }
-        return lista.get(posicion);
+        return posicion == -1 ? Optional.empty() : Optional.of(lista.get(posicion));
     }
 
     @Override
-    public List<Adopcion> listarTodos() throws ProtectoraException {
+    public synchronized List<Adopcion> listarTodos() throws ProtectoraException {
         return leer();
     }
 
     @Override
     public void actualizar(Adopcion adopcion) throws ProtectoraException {
-        comprobarNoNulo(adopcion);
+        comprobar(adopcion);
+        if (buscarPorId(adopcion.getId()).isEmpty()) {
+            throw new EntidadNoEncontradaException("No existe una adopción con el id " + adopcion.getId());
+        }
+        comprobarReferencias(adopcion);
+        reemplazar(adopcion);
+    }
+
+    private synchronized void reemplazar(Adopcion adopcion) throws ProtectoraException {
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, adopcion.getId());
         if (posicion == -1) {
-            throw new EntidadNoEncontradaException("No existe una adopción con el ID " + adopcion.getId());
+            throw new EntidadNoEncontradaException("No existe una adopción con el id " + adopcion.getId());
         }
         lista.set(posicion, adopcion);
         guardar(lista);
     }
 
     @Override
-    public void eliminar(String id) throws ProtectoraException {
+    public synchronized void eliminar(String id) throws ProtectoraException {
+        Validaciones.requerirTexto(id, "El id");
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
-            throw new EntidadNoEncontradaException("No existe una adopción con el ID " + id);
+            throw new EntidadNoEncontradaException("No existe una adopción con el id " + id);
         }
         lista.remove(posicion);
         guardar(lista);
     }
 
-    // =====================================================================
-    // Operaciones no CRUD
-    // =====================================================================
+    // ---------------- operaciones no CRUD ----------------
 
     @Override
-    public List<Adopcion> listarPorAdoptante(String adoptanteId) throws ProtectoraException {
+    public synchronized List<Adopcion> listarPorAdoptante(String adoptanteId) throws ProtectoraException {
+        Validaciones.requerirTexto(adoptanteId, "El id del adoptante");
         List<Adopcion> resultado = new ArrayList<>();
         for (Adopcion a : leer()) {
-            if (a.getAdoptanteId().equals(adoptanteId)) {
+            if (adoptanteId.equals(a.getAdoptanteId())) {
                 resultado.add(a);
             }
         }
@@ -177,13 +172,49 @@ public class AdopcionDaoJson implements AdopcionDao {
     }
 
     @Override
-    public List<Adopcion> listarPorAnimal(String animalId) throws ProtectoraException {
+    public synchronized List<Adopcion> listarPorAnimal(String animalId) throws ProtectoraException {
+        Validaciones.requerirTexto(animalId, "El id del animal");
         List<Adopcion> resultado = new ArrayList<>();
         for (Adopcion a : leer()) {
-            if (a.getAnimalId().equals(animalId)) {
+            if (animalId.equals(a.getAnimalId())) {
                 resultado.add(a);
             }
         }
         return resultado;
+    }
+
+    /**
+     * Mismas reglas y mismo ORDEN de comprobaciones que el procedimiento almacenado
+     * de la base de datos. Aquí son dos ficheros distintos, así que no puede ser
+     * atómico de verdad: si falla la segunda escritura se deshace la primera.
+     */
+    @Override
+    public int registrarAdopcion(Adopcion adopcion) throws ProtectoraException {
+        comprobar(adopcion);
+
+        Animal animal = animales.buscarPorId(adopcion.getAnimalId()).orElseThrow(
+                () -> new EntidadNoEncontradaException("No existe el animal " + adopcion.getAnimalId()));
+        if (adoptantes.buscarPorId(adopcion.getAdoptanteId()).isEmpty()) {
+            throw new EntidadNoEncontradaException("No existe el adoptante " + adopcion.getAdoptanteId());
+        }
+        if (!animal.isDisponible()) {
+            throw new OperacionNoPermitidaException("El animal " + animal.getId() + " no está disponible");
+        }
+
+        crear(adopcion); // puede lanzar EntidadDuplicadaException
+
+        animal.setDisponible(false);
+        try {
+            animales.actualizar(animal);
+        } catch (ProtectoraException e) {
+            // Compensación: se deshace la adopción guardada para no dejar datos a medias
+            try {
+                eliminar(adopcion.getId());
+            } catch (ProtectoraException ex) {
+                e.addSuppressed(ex);
+            }
+            throw e;
+        }
+        return listarPorAdoptante(adopcion.getAdoptanteId()).size();
     }
 }

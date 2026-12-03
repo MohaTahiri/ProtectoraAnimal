@@ -1,174 +1,140 @@
-package dao;
+package dao.json;
 
-import excepciones.DatosInvalidosException;
+import dao.AdopcionDao;
+import dao.AlmacenamientoJson;
+import dao.AnimalDao;
+import dao.Validaciones;
+import excepciones.AlmacenamientoException;
+import excepciones.EntidadDuplicadaException;
 import excepciones.EntidadNoEncontradaException;
+import excepciones.OperacionNoPermitidaException;
 import excepciones.ProtectoraException;
-import jakarta.json.bind.Jsonb;
-import jakarta.json.bind.JsonbBuilder;
-import jakarta.json.bind.JsonbConfig;
-import jakarta.json.bind.JsonbException;
 import modelo.Animal;
 import modelo.Especie;
 import modelo.EstadoSalud;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.IOException;
 import java.lang.reflect.Type;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Implementación de AnimalDao que guarda los datos en el fichero "animales.json"
- * usando JSON-B (Tema 4, apartado 4.3.5).
+ * Implementación de AnimalDao que guarda los datos en "animales.json" con JSON-B.
  *
- * El fichero contiene un array JSON con todos los objetos. Como es un fichero
- * de acceso secuencial (Tema 3, 3.9.1), cada operación lee la lista entera,
- * la modifica en memoria y reescribe el fichero completo.
+ * El fichero es un array JSON. Como es de acceso secuencial, cada operación lee
+ * la lista entera, la modifica en memoria y reescribe el fichero. Los métodos
+ * son synchronized para que dos hilos no se pisen al leer-modificar-escribir.
  */
 public class AnimalDaoJson implements AnimalDao {
 
-    /**
-     * Tema 4, 4.3.5.1 - Borrado de tipos (type erasure): no existe
-     * List<Animal>.class, así que se crea una subclase anónima de ArrayList<Animal>
-     * que sí recuerda el tipo, y getGenericSuperclass() se lo pasa a JSON-B.
-     */
+    /** Type erasure: no existe List<Animal>.class, se obtiene con una subclase anónima. */
     private static final Type TIPO_LISTA =
             new ArrayList<Animal>() {}.getClass().getGenericSuperclass();
 
     private final Path archivo;
 
     /**
-     * Objeto JSON-B (Tema 4, 4.3.5). Se configura con formato (pretty print)
-     * para que el fichero sea legible por personas (Tema 4, 4.3.4.1).
+     * Para respetar la regla "no se borra un animal con adopciones" (que en la base
+     * de datos hace la clave ajena). La asigna FabricaDaoJson; si es null no se comprueba.
      */
-    private final Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withFormatting(true));
-
-    /** Usa el directorio "datos" (ruta relativa al directorio de trabajo). */
-    public AnimalDaoJson() {
-        this(Path.of("datos"));
-    }
+    private volatile AdopcionDao adopciones;
 
     public AnimalDaoJson(Path directorio) {
-        if (directorio == null) {
-            throw new IllegalArgumentException("El directorio no puede ser null");
-        }
+        Validaciones.requerirNoNulo(directorio, "El directorio");
         this.archivo = directorio.resolve("animales.json");
     }
 
-    // =====================================================================
-    // Lectura y escritura del fichero JSON
-    // =====================================================================
-
-    /** Unmarshalling: JSON -> lista de objetos. */
-    private List<Animal> leer() throws ProtectoraException {
-        try {
-            if (!Files.exists(archivo) || Files.size(archivo) == 0) {
-                return new ArrayList<>();
-            }
-            // try-with-resources: el lector se cierra solo (Tema 3, 3.4.3)
-            try (BufferedReader lector = Files.newBufferedReader(archivo)) {
-                List<Animal> lista = jsonb.fromJson(lector, TIPO_LISTA);
-                if (lista == null) {
-                    return new ArrayList<>();
-                }
-                return lista;
-            }
-        } catch (IOException | JsonbException e) {
-            // Tema 3, 3.4.2 opción 5: envolver en una checked propia SIN perder la causa
-            throw new ProtectoraException("Error al leer el fichero " + archivo, e);
-        }
+    public void setAdopciones(AdopcionDao adopciones) {
+        this.adopciones = adopciones;
     }
 
-    /** Marshalling: lista de objetos -> JSON. Reescribe el fichero entero. */
-    private void guardar(List<Animal> lista) throws ProtectoraException {
-        try {
-            Files.createDirectories(archivo.toAbsolutePath().getParent());
-            try (BufferedWriter escritor = Files.newBufferedWriter(archivo)) {
-                jsonb.toJson(lista, escritor);
-            }
-        } catch (IOException | JsonbException e) {
-            throw new ProtectoraException("Error al guardar el fichero " + archivo, e);
-        }
+    // ---------------- lectura / escritura ----------------
+
+    private List<Animal> leer() throws AlmacenamientoException {
+        List<Animal> lista = AlmacenamientoJson.leer(archivo, TIPO_LISTA);
+        return lista == null ? new ArrayList<>() : lista;
     }
 
-    /** Devuelve la posición en la lista del objeto con ese ID, o -1 si no está. */
-    private int buscarPosicion(List<Animal> lista, String id) {
+    private void guardar(List<Animal> lista) throws AlmacenamientoException {
+        AlmacenamientoJson.guardar(archivo, lista);
+    }
+
+    /** Posición del animal con ese id, o -1 si no está. */
+    private static int buscarPosicion(List<Animal> lista, String id) {
         for (int i = 0; i < lista.size(); i++) {
-            if (lista.get(i).getId().equals(id)) {
+            if (id.equals(lista.get(i).getId())) {
                 return i;
             }
         }
         return -1;
     }
 
-    private void comprobarNoNulo(Animal animal) throws DatosInvalidosException {
-        if (animal == null || animal.getId() == null) {
-            throw new DatosInvalidosException("El animal y su ID son obligatorios");
-        }
+    private static void comprobar(Animal animal) {
+        Validaciones.requerirNoNulo(animal, "El animal");
+        Validaciones.requerirTexto(animal.getId(), "El id del animal");
     }
 
-    // =====================================================================
-    // CRUD
-    // =====================================================================
+    // ---------------- CRUD ----------------
 
     @Override
-    public void crear(Animal animal) throws ProtectoraException {
-        comprobarNoNulo(animal);
+    public synchronized void crear(Animal animal) throws ProtectoraException {
+        comprobar(animal);
         List<Animal> lista = leer();
         if (buscarPosicion(lista, animal.getId()) != -1) {
-            throw new DatosInvalidosException("Ya existe un animal con el ID " + animal.getId());
+            throw new EntidadDuplicadaException("Ya existe un animal con el id " + animal.getId());
         }
         lista.add(animal);
         guardar(lista);
     }
 
     @Override
-    public Animal buscarPorId(String id) throws ProtectoraException {
+    public synchronized Optional<Animal> buscarPorId(String id) throws ProtectoraException {
+        Validaciones.requerirTexto(id, "El id");
         List<Animal> lista = leer();
         int posicion = buscarPosicion(lista, id);
-        if (posicion == -1) {
-            throw new EntidadNoEncontradaException("No existe un animal con el ID " + id);
-        }
-        return lista.get(posicion);
+        return posicion == -1 ? Optional.empty() : Optional.of(lista.get(posicion));
     }
 
     @Override
-    public List<Animal> listarTodos() throws ProtectoraException {
+    public synchronized List<Animal> listarTodos() throws ProtectoraException {
         return leer();
     }
 
     @Override
-    public void actualizar(Animal animal) throws ProtectoraException {
-        comprobarNoNulo(animal);
+    public synchronized void actualizar(Animal animal) throws ProtectoraException {
+        comprobar(animal);
         List<Animal> lista = leer();
         int posicion = buscarPosicion(lista, animal.getId());
         if (posicion == -1) {
-            throw new EntidadNoEncontradaException("No existe un animal con el ID " + animal.getId());
+            throw new EntidadNoEncontradaException("No existe un animal con el id " + animal.getId());
         }
         lista.set(posicion, animal);
         guardar(lista);
     }
 
     @Override
-    public void eliminar(String id) throws ProtectoraException {
+    public synchronized void eliminar(String id) throws ProtectoraException {
+        Validaciones.requerirTexto(id, "El id");
         List<Animal> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
-            throw new EntidadNoEncontradaException("No existe un animal con el ID " + id);
+            throw new EntidadNoEncontradaException("No existe un animal con el id " + id);
+        }
+        AdopcionDao adopcionesActuales = adopciones;
+        if (adopcionesActuales != null && !adopcionesActuales.listarPorAnimal(id).isEmpty()) {
+            throw new OperacionNoPermitidaException(
+                    "No se puede eliminar el animal " + id + ": tiene adopciones registradas");
         }
         lista.remove(posicion);
         guardar(lista);
     }
 
-    // =====================================================================
-    // Operaciones no CRUD
-    // =====================================================================
+    // ---------------- operaciones no CRUD ----------------
 
     @Override
-    public List<Animal> buscarPorEspecie(Especie especie) throws ProtectoraException {
+    public synchronized List<Animal> buscarPorEspecie(Especie especie) throws ProtectoraException {
+        Validaciones.requerirNoNulo(especie, "La especie");
         List<Animal> resultado = new ArrayList<>();
         for (Animal a : leer()) {
             if (a.getEspecie() == especie) {
@@ -179,7 +145,7 @@ public class AnimalDaoJson implements AnimalDao {
     }
 
     @Override
-    public List<Animal> listarDisponibles() throws ProtectoraException {
+    public synchronized List<Animal> listarDisponibles() throws ProtectoraException {
         List<Animal> resultado = new ArrayList<>();
         for (Animal a : leer()) {
             if (a.isDisponible()) {
@@ -190,7 +156,8 @@ public class AnimalDaoJson implements AnimalDao {
     }
 
     @Override
-    public List<Animal> buscarPorEstadoSalud(EstadoSalud estado) throws ProtectoraException {
+    public synchronized List<Animal> buscarPorEstadoSalud(EstadoSalud estado) throws ProtectoraException {
+        Validaciones.requerirNoNulo(estado, "El estado de salud");
         List<Animal> resultado = new ArrayList<>();
         for (Animal a : leer()) {
             if (a.getEstadoSalud() == estado) {

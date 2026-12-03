@@ -83,6 +83,9 @@ public class Animal implements Serializable {
     }
 
     public void setEstadoSalud(EstadoSalud estadoSalud) {
+        if (estadoSalud == null) {
+            throw new IllegalArgumentException("El estado de salud es obligatorio");
+        }
         this.estadoSalud = estadoSalud;
     }
 
@@ -91,6 +94,9 @@ public class Animal implements Serializable {
     }
 
     public void setTipoRegistro(TipoRegistro tipoRegistro) {
+        if (tipoRegistro == null) {
+            throw new IllegalArgumentException("El tipo de registro es obligatorio");
+        }
         this.tipoRegistro = tipoRegistro;
     }
 

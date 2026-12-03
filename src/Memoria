@@ -1,0 +1,326 @@
+# Protectora de animales — Práctica de conectores
+
+Segunda implementación del DAO (JDBC + PostgreSQL + pool HikariCP) y revisión del diseño del DAO y de las excepciones de la práctica de ficheros.
+
+## Índice
+
+1. Cómo ejecutar el proyecto
+2. Estructura del proyecto
+3. Corrección del diseño del DAO y de las excepciones
+4. Diseño de la base de datos
+5. Implementación JDBC y uso del pool
+6. Procedimiento almacenado
+7. Pruebas
+8. Limitaciones y decisiones abiertas
+
+---
+
+## 1. Cómo ejecutar el proyecto
+
+**Librerías** (en IntelliJ: *File → Project Structure → Libraries*, o abrir el `pom.xml` como proyecto Maven):
+
+| Librería | Para qué |
+|---|---|
+| `jakarta.json.bind-api` + `yasson` | JSON-B (implementación JSON) |
+| `HikariCP` (+ `slf4j-api`) | pool de conexiones |
+| `postgresql` (driver JDBC) | conexión a PostgreSQL |
+
+**Base de datos**
+
+```bash
+createdb -U postgres protectora
+psql -U postgres -d protectora -f sql/01_crear_bd.sql
+```
+
+Después se ajustan usuario y contraseña en `config/bd.properties` (la contraseña también se puede dar con la variable de entorno `PROTECTORA_BD_PASSWORD`, que tiene prioridad).
+
+**Ejecución** (desde la carpeta raíz del proyecto, que es el directorio de trabajo):
+
+| Qué | Clase | Argumento |
+|---|---|---|
+| Aplicación con ficheros JSON | `aplicacion.Main` | `json` (por defecto) |
+| Aplicación con PostgreSQL | `aplicacion.Main` | `jdbc` |
+| Mismo contrato en JSON y JDBC | `pruebas.PruebasContrato` | `json`, `jdbc` o `ambos` |
+| Pool de conexiones | `pruebas.PruebasPool` | — |
+| Procedimiento almacenado | `pruebas.PruebasProcedimiento` | — |
+
+Las pruebas imprimen una línea `OK`/`FALLO` por comprobación y terminan con código de salida 0 si todo ha ido bien.
+
+## 2. Estructura del proyecto
+
+```
+src/
+  modelo/        Animal, Adoptante, Adopcion y enums (Java Beans)
+  excepciones/   jerarquía de excepciones propias
+  dao/           INTERFACES: AnimalDao, AdoptanteDao, AdopcionDao, FabricaDao (+ Validaciones)
+  dao/json/      implementación con ficheros JSON (JSON-B)
+  dao/jdbc/      implementación con JDBC: GestorConexiones (pool), DAOs, ErroresSql
+  servicio/      SistemaFicheros (operaciones java.nio.file, fuera del DAO)
+  aplicacion/    Main
+  pruebas/       PruebasContrato, PruebasPool, PruebasProcedimiento
+sql/01_crear_bd.sql     tablas, restricciones, índices y función registrar_adopcion
+config/bd.properties    configuración de la conexión
+```
+
+La regla de dependencias es: `aplicacion` y `pruebas` solo conocen las **interfaces** de `dao` (y la fábrica elegida en una única línea); `dao.json` y `dao.jdbc` dependen de `dao`, nunca al revés, y ninguna interfaz menciona ficheros, JSON, SQL ni conexiones.
+
+---
+
+## 3. Corrección del diseño del DAO y de las excepciones
+
+> Los errores de esta sección salen de revisar el código de la práctica de ficheros contra lo que pide el enunciado (interfaz independiente del almacenamiento, excepciones bien elegidas). Si en la corrección del profesor aparece algún error que no está aquí, se añade con el mismo formato: *qué estaba mal / por qué / cómo se corrigió*.
+
+### 3.1 Errores cometidos
+
+#### E1. Buscar algo que no existe lanzaba una excepción
+
+- **Qué estaba mal:** `buscarPorId` y `buscarPorEmail` lanzaban `EntidadNoEncontradaException` cuando no había resultado, así que quien solo quería saber si algo existía tenía que escribir un `try/catch`.
+- **Por qué:** que una búsqueda no encuentre nada es un resultado *normal*, no una situación excepcional. Usar excepciones como flujo de control obliga a quien llama a escribir `try/catch` para una pregunta de sí/no, es más lento y confunde dos cosas distintas: «no está» y «ha fallado algo».
+- **Cómo se corrigió:** las búsquedas devuelven `Optional<T>` (`Optional.empty()` si no existe). `EntidadNoEncontradaException` se conserva donde sí es un error: `actualizar` y `eliminar` sobre un id que no existe, y `registrarAdopcion` con animal o adoptante inexistentes (la operación no se puede realizar).
+
+#### E2. Un id repetido se avisaba con `DatosInvalidosException`
+
+- **Qué estaba mal:** `crear` con un id existente lanzaba la misma excepción que cualquier dato incorrecto.
+- **Por qué:** quien llama no puede distinguir «el dato es inválido» de «ya existe», y son errores que se tratan distinto (por ejemplo, en un duplicado se puede ofrecer actualizar). Además, la base de datos distingue ambos casos (`23505` frente a `23502`/`23514`) y el DAO debe poder reflejarlo.
+- **Cómo se corrigió:** nueva `EntidadDuplicadaException` (id repetido y, en adoptantes, email repetido). `DatosInvalidosException` queda para datos que el almacén rechaza (por ejemplo, una adopción que apunta a un animal inexistente).
+
+#### E3. Los argumentos nulos se trataban como un error de datos
+
+- **Qué estaba mal:** `comprobarNoNulo` lanzaba `DatosInvalidosException` (checked) si el objeto o su id eran `null`, y no comprobaba id vacío. Además, `buscarPosicion` y `listarPorAdoptante` hacían `lista.get(i).getId().equals(...)`, que lanza `NullPointerException` si algún dato guardado no tiene id.
+- **Por qué:** pasar `null` es un **error del programador**, no una situación que el código llamante pueda arreglar en tiempo de ejecución; obligarle a capturarlo con una checked es ruido. Los `NullPointerException` accidentales, además, no explican qué argumento era incorrecto.
+- **Cómo se corrigió:** la clase `dao.Validaciones` comprueba los argumentos al principio de cada método y lanza `IllegalArgumentException` con un mensaje claro (unchecked, igual que ya hacían los setters de los Java Beans). Las comparaciones se hacen como `id.equals(elemento.getId())` para no depender de que los datos guardados estén completos.
+
+#### E4. La excepción raíz era instanciable y su documentación mencionaba JSON
+
+- **Qué estaba mal:** `ProtectoraException` se lanzaba directamente para cualquier fallo técnico («Error al leer el fichero…») y su Javadoc decía «IOException, JsonbException…». No había un tipo que significase «ha fallado el almacenamiento».
+- **Por qué:** con una sola excepción genérica para lo técnico, quien llama no puede distinguir «el almacén ha fallado» de otros errores sin leer el mensaje; y citar `JsonbException` en la raíz de la jerarquía acopla el diseño a una tecnología concreta, que es justo lo que el enunciado prohíbe.
+- **Cómo se corrigió:** `ProtectoraException` pasa a ser **abstracta** (nunca se lanza tal cual) y se crea `AlmacenamientoException` para los fallos técnicos (fichero ilegible, base de datos caída, pool agotado). El Javadoc ya no nombra ninguna tecnología. La excepción técnica original (`IOException`, `SQLException`…) viaja siempre como *causa* (`getCause()`).
+
+#### E5. El contrato de la interfaz estaba incompleto
+
+- **Qué estaba mal:** el Javadoc solo decía que se lanza `EntidadNoEncontradaException` al buscar y que «cualquier fallo» es `ProtectoraException`. No decía qué pasa con duplicados, argumentos nulos, listas sin resultados ni referencias inexistentes.
+- **Por qué:** la interfaz es el contrato entre la aplicación y *cualquier* implementación. Si el contrato no dice qué ocurre en cada caso, cada implementación decide por su cuenta y dejan de ser intercambiables.
+- **Cómo se corrigió:** cada método documenta sus excepciones (`@throws`) y la cabecera de cada interfaz fija las reglas comunes (nulo → `IllegalArgumentException`; fallo técnico → `AlmacenamientoException`; las listas nunca son `null`). `PruebasContrato` comprueba que JSON y JDBC cumplen exactamente lo mismo.
+
+#### E6. La integridad entre entidades no era parte del contrato
+
+- **Qué estaba mal:** el DAO JSON permitía crear una adopción de un animal o adoptante que no existen y borrar un animal que tenía adopciones. En una base de datos relacional eso lo impiden las claves ajenas.
+- **Por qué:** si el comportamiento depende del almacenamiento, la aplicación no puede usar ambas implementaciones indistintamente: el mismo código funcionaría con JSON y fallaría con JDBC.
+- **Cómo se corrigió:** el contrato lo exige (`DatosInvalidosException` al crear con referencias inexistentes, `OperacionNoPermitidaException` al borrar algo con adopciones) y las dos implementaciones lo cumplen: JDBC con claves ajenas `ON DELETE RESTRICT`; JSON comprobándolo explícitamente (`AdopcionDaoJson` recibe los DAO de animales y adoptantes).
+
+#### E7. El email de un adoptante no era único
+
+- **Qué estaba mal:** podían guardarse dos adoptantes con el mismo email y `buscarPorEmail` devolvía el primero que encontraba.
+- **Por qué:** una búsqueda «por email» que puede tener varios resultados no es una búsqueda por clave; además contradice la intención de la operación.
+- **Cómo se corrigió:** el email es único sin distinguir mayúsculas (`EntidadDuplicadaException`), tanto en JSON como en la base de datos (índice único sobre `lower(email)`).
+
+#### E8. La operación «adoptar» dejaba los datos incoherentes
+
+- **Qué estaba mal:** `Main` registraba adopciones con `crear` sin tocar el animal: A1 quedaba «adoptado» pero `disponible = true`, y A3 estaba creado como no disponible *antes* de adoptarlo.
+- **Por qué:** una adopción es una operación de negocio de varios pasos (comprobar, guardar adopción, marcar animal) que debe hacerse completa o no hacerse; repartida en llamadas sueltas, un fallo intermedio deja datos contradictorios.
+- **Cómo se corrigió:** nuevo método `registrarAdopcion` en `AdopcionDao`, con reglas definidas en el contrato. En JDBC es el procedimiento almacenado (atómico por transacción); en JSON hace las dos escrituras y deshace la primera si falla la segunda.
+
+#### E9. La aplicación creaba directamente las clases concretas
+
+- **Qué estaba mal:** `Main` hacía `new AnimalDaoJson(datos)`, `new AdoptanteDaoJson(datos)`… Aunque las variables eran del tipo de la interfaz, el `Main` importaba las clases JSON y cambiar de almacenamiento obligaba a tocar varias líneas (y los constructores recibían rutas de ficheros).
+- **Por qué:** es acoplamiento a la implementación; con una segunda implementación no se puede cambiar sin modificar el código de la aplicación.
+- **Cómo se corrigió:** interfaz `FabricaDao` (`animales()`, `adoptantes()`, `adopciones()`) con `FabricaDaoJson` y `FabricaDaoJdbc`. Cambiar de almacenamiento es cambiar **una línea** (`crearFabrica` en `Main`). La fábrica es `AutoCloseable` porque la de JDBC debe cerrar el pool.
+
+#### E10. La escritura del fichero podía dejarlo corrupto
+
+- **Qué estaba mal:** `Files.newBufferedWriter(archivo)` vacía el fichero al abrirlo; si `toJson` fallaba a mitad, los datos anteriores se perdían.
+- **Por qué:** cada operación reescribe el fichero entero, así que un error de escritura destruye *todos* los datos, no solo el último cambio.
+- **Cómo se corrigió:** se escribe en `archivo.json.tmp` y, solo si ha terminado bien, se sustituye el original (`Files.move`). Si falla, se borra el temporal y se lanza `AlmacenamientoException`.
+
+#### E11. Un `Jsonb` por DAO, nunca cerrado, y sin protección frente a varios hilos
+
+- **Qué estaba mal:** cada DAO creaba su propio `Jsonb` (costoso) y no lo cerraba. El patrón leer-modificar-escribir no estaba sincronizado.
+- **Por qué:** recursos duplicados sin liberar; y con dos hilos, uno podía sobrescribir el cambio del otro (pérdida de datos).
+- **Cómo se corrigió:** un único `Jsonb` compartido (es seguro entre hilos) en `AlmacenamientoJson`, que además centraliza lectura/escritura y la conversión de `IOException`/`JsonbException`. Los métodos de los DAO JSON son `synchronized`; las comprobaciones de referencias entre DAO se hacen fuera de los bloques sincronizados para evitar un interbloqueo entre hilos.
+
+#### E12. Los Java Beans aceptaban datos que la base de datos rechaza
+
+- **Qué estaba mal:** `Animal.setEstadoSalud(null)` y `setTipoRegistro(null)` se aceptaban.
+- **Por qué:** con JSON un animal sin estado de salud se guardaba sin quejas; con la base de datos (`NOT NULL`) fallaría. Otro caso de comportamiento que depende del almacén.
+- **Cómo se corrigió:** los setters los validan como el resto de campos obligatorios (`IllegalArgumentException`).
+
+#### E13. Manejo de errores en `Main`
+
+- **Qué estaba mal:** para demostrar un id repetido se capturaba `ProtectoraException` (cualquier error, incluido un fallo de disco, habría salido como «Capturado: …»); y el borrado inicial eliminaba animales y adoptantes *antes* que las adopciones (con integridad referencial es un error).
+- **Por qué:** capturar la excepción más general oculta errores distintos del esperado y no demuestra nada; el orden de borrado debe respetar las dependencias.
+- **Cómo se corrigió:** cada demostración captura la excepción **concreta** (`EntidadDuplicadaException`, `OperacionNoPermitidaException`…); el bloque general de `main` muestra el mensaje y la causa y termina con código de salida distinto de 0; las adopciones se borran primero.
+
+### 3.2 Lo que estaba bien y se mantiene
+
+| Decisión | Por qué se mantiene |
+|---|---|
+| Una interfaz DAO por entidad, con CRUD más operaciones propias (`buscarPorEspecie`, `listarDisponibles`…). | Cada DAO expone lo que tiene sentido para su entidad. No se usa un DAO genérico `Dao<T>`, que ocultaba esas operaciones. |
+| Las interfaces no mencionan rutas, ficheros ni conexiones; los datos de ubicación entran por el constructor de cada implementación. | Es exactamente lo que pide el enunciado. Gracias a eso la segunda implementación no ha obligado a tocar las interfaces de acceso. |
+| Una **única excepción checked** (`ProtectoraException`) como raíz en las firmas (`throws ProtectoraException`). | Quien usa el DAO no depende de ninguna tecnología y puede capturar «cualquier fallo» o una subclase. Se mantiene; lo que cambia es que ahora la raíz tiene subclases con significado (E2, E4). |
+| Envolver el error técnico **conservando la causa**. | No se pierde la traza (`getCause()`), pero el tipo que ve la aplicación es el propio. En JDBC la causa es la `SQLException` con su `SQLState`. |
+| `try-with-resources` para todo recurso (lectores, escritores, y ahora `Connection`, `PreparedStatement`, `ResultSet`). | Garantiza el cierre aunque haya error. |
+| Java Beans con setters que validan y lanzan `IllegalArgumentException`. | Un objeto nunca queda en estado inválido, y el DAO puede confiar en él. |
+| `Main` trabaja con variables del tipo de la interfaz. | Es el primer paso hacia la intercambiabilidad (completado con la fábrica, E9). |
+| `SistemaFicheros` separado del DAO. | Mover o renombrar ficheros no tiene que ver con guardar entidades; mezclarlo ensuciaría la interfaz con detalles de ficheros. |
+| Escribir un fichero JSON completo en cada operación. | Para este volumen de datos es simple y correcto (acceso secuencial); lo que se mejoró fue su seguridad (E10). |
+
+### 3.3 Jerarquía de excepciones resultante
+
+```
+ProtectoraException (checked, abstracta)
+ ├─ DatosInvalidosException         datos rechazados / referencia inexistente
+ ├─ EntidadNoEncontradaException    actualizar, eliminar o adoptar algo que no existe
+ ├─ EntidadDuplicadaException       id o email repetido
+ ├─ OperacionNoPermitidaException   animal no disponible; borrar algo con adopciones
+ └─ AlmacenamientoException         fallo técnico del medio (fichero, BD, pool)
+
+IllegalArgumentException (unchecked): argumento null/vacío, Java Bean inválido
+```
+
+Por qué checked y no unchecked: son situaciones que la aplicación puede prever y tratar (duplicado, no disponible…), y el curso trabaja con la opción «envolver en una checked propia». Los errores de programación (argumentos nulos) sí son unchecked.
+
+---
+
+## 4. Diseño de la base de datos
+
+Script completo: `sql/01_crear_bd.sql` (PostgreSQL ≥ 14, se puede ejecutar varias veces).
+
+### 4.1 Modelo
+
+```
+animal (id PK, nombre, especie, edad, estado_salud, tipo_registro, disponible)
+   1 ───────< adopcion (id PK, animal_id FK, adoptante_id FK, fecha, observaciones) >─────── 1
+adoptante (id PK, nombre, email UNIQUE, telefono)
+```
+
+Un animal puede tener varias adopciones a lo largo del tiempo (si lo devuelven) y un adoptante puede adoptar varios animales: dos relaciones 1:N sobre la tabla `adopcion`, que hace de tabla intermedia con datos propios (fecha, observaciones).
+
+### 4.2 Decisiones
+
+| Decisión | Justificación |
+|---|---|
+| Claves primarias `VARCHAR` con los ids de la aplicación (`A1`, `P1`, `D1`). | El modelo Java ya usa `String` como id y las interfaces DAO también. Cambiar a `SERIAL` + `getGeneratedKeys()` obligaría a cambiar el modelo y las interfaces, y la implementación JSON no tendría equivalente. |
+| Enums guardados como texto (`'PERRO'`, `'SANO'`…) con `CHECK ... IN (...)`. | Se leen con `Enum.valueOf` y legibles en cualquier consulta; el `CHECK` impide que entre un valor que Java no conozca. Se evitan tipos `ENUM` propios de PostgreSQL por portabilidad. |
+| `CHECK (edad >= 0)`, ids y nombres no vacíos, email con `@`. | La base de datos repite las reglas de los Java Beans: no depende de que todas las aplicaciones validen. |
+| `UNIQUE INDEX ON adoptante (lower(email))`. | Email único sin distinguir mayúsculas, igual que `buscarPorEmail`. |
+| `telefono` y `observaciones` admiten `NULL`; el resto `NOT NULL`. | Es lo que admiten los Java Beans. |
+| `FOREIGN KEY ... ON DELETE RESTRICT`. | No se pueden borrar animales ni adoptantes con adopciones (historial). Se traduce a `OperacionNoPermitidaException`. |
+| Índices en `adopcion(animal_id)` y `adopcion(adoptante_id)`. | PostgreSQL no indexa automáticamente las claves ajenas, y `listarPorAnimal` / `listarPorAdoptante` filtran por ellas. |
+| `fecha` como `DATE`, `disponible` como `BOOLEAN`. | Tipos que corresponden con `LocalDate` y `boolean`. |
+
+Normalización: cada tabla tiene una clave y todos los atributos dependen solo de ella (3FN); no hay datos repetidos entre tablas más allá de las claves ajenas.
+
+---
+
+## 5. Implementación JDBC y uso del pool
+
+### 5.1 Pool de conexiones
+
+`GestorConexiones` configura un `HikariDataSource` (máximo de conexiones, mínimo libres, tiempo de espera). Las conexiones **nunca** se abren con `DriverManager`: los DAO reciben un `javax.sql.DataSource` y piden una conexión en cada operación. Es la estrategia de «una conexión por operación» sin su coste, porque `close()` no cierra la conexión real: la devuelve al pool.
+
+- Se crea una vez al arrancar (`FabricaDaoJdbc.desdeFichero`) y se cierra una vez al terminar (`FabricaDao.close()`, usado en `try-with-resources` en `Main`).
+- La configuración sale de `config/bd.properties`; la contraseña puede venir de una variable de entorno.
+- Si la base de datos no está disponible al arrancar, HikariCP lanza una excepción *unchecked*; `GestorConexiones` la convierte en `AlmacenamientoException`.
+- `estadisticas()` expone conexiones activas, libres, totales y hilos esperando; sirve para comprobar en las pruebas que no hay fugas.
+
+### 5.2 Patrón de cada operación
+
+```java
+try (Connection conexion = origen.getConnection();          // se pide al pool
+     PreparedStatement ps = conexion.prepareStatement(sql)) {
+    ps.setString(1, id);                                    // nunca se concatenan valores
+    try (ResultSet rs = ps.executeQuery()) { ... }
+} catch (SQLException e) {
+    throw ErroresSql.traducir(e, "buscar el animal " + id); // excepción propia + causa
+}
+```
+
+- **Cierre de recursos:** `Connection`, `Statement` y `ResultSet` se cierran siempre, también ante errores (`try-with-resources`), así que la conexión vuelve al pool en todos los casos.
+- **Sin inyección SQL:** todos los valores van como parámetros `?` en `PreparedStatement`. Lo único que se concatena son fragmentos fijos del propio código (nombres de columnas y cláusulas `WHERE` constantes).
+- **Comprobación de argumentos:** al principio de cada método (`Validaciones`), antes de pedir ninguna conexión.
+- **Datos corruptos:** si una fila de la base de datos no se puede convertir en un objeto válido (`IllegalArgumentException` en el Bean), se avisa con `AlmacenamientoException`.
+
+### 5.3 Traducción de errores SQL (`ErroresSql`)
+
+Es el único sitio que mira el código de error, y lo hace con el **`SQLState`**, que es estándar. No se capturan las subclases de `SQLException` (como `SQLIntegrityConstraintViolationException`) porque pgJDBC siempre lanza `PSQLException` y esos `catch` no se ejecutarían nunca.
+
+| SQLState | Significado | Excepción propia |
+|---|---|---|
+| `23505` | clave única duplicada (id o email) | `EntidadDuplicadaException` |
+| `23503` | clave ajena: al insertar, referencia inexistente | `DatosInvalidosException` |
+| `23503` en un `DELETE` | todavía hay adopciones | `OperacionNoPermitidaException` |
+| `23502`, `23514`, clase `22` | `NOT NULL`, `CHECK`, dato incorrecto | `DatosInvalidosException` |
+| `PR001`, `PR002` | animal / adoptante inexistente (procedimiento) | `EntidadNoEncontradaException` |
+| `PR003` | animal no disponible (procedimiento) | `OperacionNoPermitidaException` |
+| cualquier otro (`08…`, pool agotado…) | fallo técnico | `AlmacenamientoException` |
+
+`actualizar` y `eliminar` detectan «no existe» porque `executeUpdate()` devuelve 0 filas.
+
+---
+
+## 6. Procedimiento almacenado
+
+### 6.1 Qué hace
+
+`registrar_adopcion(id, animal_id, adoptante_id, fecha, observaciones)` es una función PL/pgSQL que, en una sola transacción:
+
+1. comprueba los argumentos (`22023` si faltan) y **bloquea** la fila del animal (`SELECT ... FOR UPDATE`);
+2. comprueba que el animal existe (`PR001`), que el adoptante existe (`PR002`) y que el animal está disponible (`PR003`);
+3. inserta la adopción y marca el animal como no disponible;
+4. devuelve cuántas adopciones tiene ya ese adoptante.
+
+### 6.2 Por qué es un procedimiento almacenado
+
+- **Atomicidad:** son varios pasos que deben cumplirse todos o ninguno. Al ejecutarse como una sola llamada, un error en cualquier paso deshace todo (se comprueba en las pruebas).
+- **Concurrencia:** el bloqueo `FOR UPDATE` evita que dos personas adopten a la vez el mismo animal (se comprueba con 12 hilos).
+- **Menos viajes de red:** una llamada en lugar de cuatro consultas.
+
+Es una *función* y no un `PROCEDURE` porque devuelve un valor y así se invoca con la sintaxis estándar de JDBC (con un `PROCEDURE` habría que usar `CALL` nativo, porque pgJDBC traduce `{call ...}` a `SELECT`).
+
+### 6.3 Llamada desde Java (`AdopcionDaoJdbc.registrarAdopcion`)
+
+```java
+try (Connection conexion = origen.getConnection();
+     CallableStatement cs = conexion.prepareCall("{? = call registrar_adopcion(?, ?, ?, ?, ?)}")) {
+    cs.registerOutParameter(1, Types.INTEGER);   // valor devuelto
+    cs.setString(2, ...); ... cs.setDate(5, ...);
+    cs.execute();
+    return cs.getInt(1);
+} catch (SQLException e) {
+    throw ErroresSql.traducir(e, "registrar la adopción " + id);
+}
+```
+
+Los errores se lanzan con `RAISE EXCEPTION ... USING ERRCODE` (códigos propios `PR001`–`PR003`, clase de usuario) y Java los traduce por su `SQLState` (tabla de 5.3). Así el DAO no depende del texto del mensaje.
+
+---
+
+## 7. Pruebas
+
+Todas imprimen cada comprobación y devuelven código de salida distinto de 0 si algo falla.
+
+### 7.1 `PruebasContrato` — JSON y JDBC intercambiables (48 comprobaciones)
+
+El mismo escenario se ejecuta contra las dos implementaciones sin cambiar una línea: CRUD, `Optional` vacío, duplicados, no encontrados, argumentos nulos, email único sin distinguir mayúsculas, referencias inexistentes, borrado de lo referenciado, `registrarAdopcion` (resultado, cada error, atomicidad y orden de comprobaciones). Si ambas pasan, son intercambiables: mismos resultados y mismas excepciones.
+
+### 7.2 `PruebasPool` — pool de conexiones
+
+1. **Concurrencia:** 200 tareas en 16 hilos sobre un pool de **4** conexiones; todas terminan, nunca hay más de 4 activas y al final hay 0 activas y 0 hilos esperando.
+2. **Los errores no pierden conexiones:** con un pool de **2** conexiones se provocan 90 operaciones fallidas (duplicado, no existe, error del procedimiento); si cada error «perdiera» una conexión, el pool se agotaría tras dos. Al final 0 activas y el pool sigue funcionando.
+3. **Pool agotado:** se retienen todas las conexiones; pedir otra falla tras el timeout con una `SQLException`, el DAO la convierte en `AlmacenamientoException` conservando la causa, y al devolverlas todo vuelve a funcionar.
+
+### 7.3 `PruebasProcedimiento` — procedimiento almacenado
+
+- Resultado correcto: valor devuelto por el parámetro de retorno, adopción insertada, animal marcado como no disponible.
+- Cada error (`PR001`, `PR002`, `PR003`, `23505`, argumento nulo) con su excepción propia y la `SQLState` de la causa.
+- Atomicidad: tras un fallo, el animal sigue disponible y no queda adopción.
+- Concurrencia: 12 hilos adoptan el mismo animal; exactamente 1 tiene éxito y 11 reciben `OperacionNoPermitidaException`.
+
+---
+
+## 8. Limitaciones y decisiones abiertas
+
+- **`registrarAdopcion` en JSON no es atómico de verdad:** son dos ficheros. Se deshace la primera escritura si falla la segunda (compensación), pero un corte de luz entre ambas podría dejar datos a medias. En JDBC sí es atómico. Es una diferencia inherente al medio, no al contrato.
+- **Rendimiento de JSON:** cada operación lee y reescribe el fichero completo; para miles de registros sería lento. Es el compromiso asumido del acceso secuencial.
+- **Ids `String` asignados por la aplicación:** simples, pero quien crea un registro debe garantizar que no se repite (el DAO avisa con `EntidadDuplicadaException`). Con ids autogenerados habría que cambiar el modelo.
+- **Cambios en la aplicación:** se ha añadido `registrarAdopcion` a `AdopcionDao`, `FabricaDao`, y las búsquedas devuelven `Optional`. Conviene comentarlo con el profesor, como indica el enunciado.
