@@ -1,23 +1,34 @@
-
 package modelo;
 
-public class Adopcion {
+import java.io.Serializable;
+import java.time.LocalDate;
+
+/**
+ * Java Bean (Tema 3, 3.8.3): constructor sin argumentos, atributos privados
+ * con get/set e implementa Serializable. Es lo que JSON-B necesita (Tema 4, 4.3.5).
+ */
+public class Adopcion implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private String id;
     private String animalId;
     private String adoptanteId;
-    private String fecha;
+    private LocalDate fecha;   // Tema 4, 4.3.5.2: JSON-B trata java.time sin adaptadores
     private String observaciones;
 
+    /** Constructor vacío: obligatorio para que JSON-B pueda reconstruir el objeto. */
     public Adopcion() {
     }
 
-    public Adopcion(String id, String animalId, String adoptanteId, String fecha, String observaciones) {
-        this.id = id;
-        this.animalId = animalId;
-        this.adoptanteId = adoptanteId;
-        this.fecha = fecha;
-        this.observaciones = observaciones;
+    /** Constructor para el uso normal: pasa por los setters para validar los datos. */
+    public Adopcion(String id, String animalId, String adoptanteId,
+                    LocalDate fecha, String observaciones) {
+        setId(id);
+        setAnimalId(animalId);
+        setAdoptanteId(adoptanteId);
+        setFecha(fecha);
+        setObservaciones(observaciones);
     }
 
     public String getId() {
@@ -25,6 +36,9 @@ public class Adopcion {
     }
 
     public void setId(String id) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("El ID de la adopción no puede estar vacío");
+        }
         this.id = id;
     }
 
@@ -33,6 +47,9 @@ public class Adopcion {
     }
 
     public void setAnimalId(String animalId) {
+        if (animalId == null || animalId.isBlank()) {
+            throw new IllegalArgumentException("La adopción debe indicar el animal");
+        }
         this.animalId = animalId;
     }
 
@@ -41,14 +58,20 @@ public class Adopcion {
     }
 
     public void setAdoptanteId(String adoptanteId) {
+        if (adoptanteId == null || adoptanteId.isBlank()) {
+            throw new IllegalArgumentException("La adopción debe indicar el adoptante");
+        }
         this.adoptanteId = adoptanteId;
     }
 
-    public String getFecha() {
+    public LocalDate getFecha() {
         return fecha;
     }
 
-    public void setFecha(String fecha) {
+    public void setFecha(LocalDate fecha) {
+        if (fecha == null) {
+            throw new IllegalArgumentException("La fecha de adopción es obligatoria");
+        }
         this.fecha = fecha;
     }
 
@@ -62,6 +85,7 @@ public class Adopcion {
 
     @Override
     public String toString() {
-        return "Adopción " + id + ", animal: " + animalId + ", adoptante: " + adoptanteId + ", fecha: " + fecha;
+        return "Adopcion [id: " + id + ", animal: " + animalId + ", adoptante: " + adoptanteId
+                + ", fecha: " + fecha + ", observaciones: " + observaciones + "]";
     }
 }

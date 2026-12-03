@@ -1,21 +1,30 @@
-
 package modelo;
 
-public class Adoptante {
+import java.io.Serializable;
+
+/**
+ * Java Bean (Tema 3, 3.8.3): constructor sin argumentos, atributos privados
+ * con get/set e implementa Serializable. Es lo que JSON-B necesita (Tema 4, 4.3.5).
+ */
+public class Adoptante implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private String id;
     private String nombre;
     private String email;
     private String telefono;
 
+    /** Constructor vacío: obligatorio para que JSON-B pueda reconstruir el objeto. */
     public Adoptante() {
     }
 
+    /** Constructor para el uso normal: pasa por los setters para validar los datos. */
     public Adoptante(String id, String nombre, String email, String telefono) {
-        this.id = id;
-        this.nombre = nombre;
-        this.email = email;
-        this.telefono = telefono;
+        setId(id);
+        setNombre(nombre);
+        setEmail(email);
+        setTelefono(telefono);
     }
 
     public String getId() {
@@ -23,6 +32,9 @@ public class Adoptante {
     }
 
     public void setId(String id) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("El ID del adoptante no puede estar vacío");
+        }
         this.id = id;
     }
 
@@ -31,6 +43,9 @@ public class Adoptante {
     }
 
     public void setNombre(String nombre) {
+        if (nombre == null || nombre.isBlank()) {
+            throw new IllegalArgumentException("El nombre del adoptante no puede estar vacío");
+        }
         this.nombre = nombre;
     }
 
@@ -39,6 +54,9 @@ public class Adoptante {
     }
 
     public void setEmail(String email) {
+        if (email == null || !email.contains("@")) {
+            throw new IllegalArgumentException("El email no es válido: " + email);
+        }
         this.email = email;
     }
 
@@ -52,7 +70,7 @@ public class Adoptante {
 
     @Override
     public String toString() {
-        return id + " - " + nombre + ", email: " + email + ", teléfono: " + telefono;
+        return "Adoptante [id: " + id + ", nombre: " + nombre
+                + ", email: " + email + ", teléfono: " + telefono + "]";
     }
 }
-
