@@ -17,5 +17,7 @@
       </library>
     </orderEntry>
     <orderEntry type="library" name="eclipse.yasson" level="project" />
+    <orderEntry type="library" name="postgresql" level="project" />
+    <orderEntry type="library" name="zaxxer.HikariCP" level="project" />
   </component>
 </module>
