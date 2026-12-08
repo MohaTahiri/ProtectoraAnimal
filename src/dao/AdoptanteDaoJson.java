@@ -93,38 +93,56 @@ public class AdoptanteDaoJson implements AdoptanteDao {
     }
 
     /** Devuelve la posición en la lista del objeto con ese ID, o -1 si no está. */
-    private int buscarPosicion(List<Adoptante> lista, String id) {
+    private int buscarPosicion(List<Adoptante> lista, int id) {
         for (int i = 0; i < lista.size(); i++) {
-            if (lista.get(i).getId().equals(id)) {
+            if (lista.get(i).getId() == id) {
                 return i;
             }
         }
         return -1;
     }
 
-    private void comprobarNoNulo(Adoptante adoptante) throws DatosInvalidosException {
-        if (adoptante == null || adoptante.getId() == null) {
-            throw new DatosInvalidosException("El adoptante y su ID son obligatorios");
+    /**
+     * Como en un fichero no hay base de datos que genere el ID,
+     * se calcula aquí: el mayor ID que exista + 1.
+     */
+    private int siguienteId(List<Adoptante> lista) {
+        int maximo = 0;
+        for (Adoptante a : lista) {
+            if (a.getId() > maximo) {
+                maximo = a.getId();
+            }
         }
+        return maximo + 1;
     }
 
-    // =====================================================================
+        // =====================================================================
     // CRUD
     // =====================================================================
 
     @Override
-    public void crear(Adoptante adoptante) throws ProtectoraException {
-        comprobarNoNulo(adoptante);
-        List<Adoptante> lista = leer();
-        if (buscarPosicion(lista, adoptante.getId()) != -1) {
-            throw new DatosInvalidosException("Ya existe un adoptante con el ID " + adoptante.getId());
+    public int crear(Adoptante adoptante) throws ProtectoraException {
+        if (adoptante == null) {
+            throw new DatosInvalidosException("El adoptante es obligatorio");
         }
+        if (adoptante.getId() != 0) {
+            throw new DatosInvalidosException("El adoptante ya tiene ID (" + adoptante.getId() + "): usa actualizar()");
+        }
+        List<Adoptante> lista = leer();
+        for (Adoptante a : lista) {
+            if (a.getEmail().equalsIgnoreCase(adoptante.getEmail())) {
+                throw new DatosInvalidosException("Ya existe un adoptante con el email " + adoptante.getEmail());
+            }
+        }
+        int nuevoId = siguienteId(lista);
+        adoptante.setId(nuevoId);
         lista.add(adoptante);
         guardar(lista);
+        return nuevoId;
     }
 
     @Override
-    public Adoptante buscarPorId(String id) throws ProtectoraException {
+    public Adoptante buscarPorId(int id) throws ProtectoraException {
         List<Adoptante> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
@@ -140,7 +158,9 @@ public class AdoptanteDaoJson implements AdoptanteDao {
 
     @Override
     public void actualizar(Adoptante adoptante) throws ProtectoraException {
-        comprobarNoNulo(adoptante);
+        if (adoptante == null || adoptante.getId() == 0) {
+            throw new DatosInvalidosException("El adoptante no tiene ID: primero hay que crearlo");
+        }
         List<Adoptante> lista = leer();
         int posicion = buscarPosicion(lista, adoptante.getId());
         if (posicion == -1) {
@@ -151,7 +171,7 @@ public class AdoptanteDaoJson implements AdoptanteDao {
     }
 
     @Override
-    public void eliminar(String id) throws ProtectoraException {
+    public void eliminar(int id) throws ProtectoraException {
         List<Adoptante> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {

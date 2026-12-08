@@ -10,7 +10,7 @@ public class Adoptante implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    private String id;
+    private int id;          // lo asigna el DAO al crear (0 = todavía no guardado)
     private String nombre;
     private String email;
     private String telefono;
@@ -19,21 +19,23 @@ public class Adoptante implements Serializable {
     public Adoptante() {
     }
 
-    /** Constructor para el uso normal: pasa por los setters para validar los datos. */
-    public Adoptante(String id, String nombre, String email, String telefono) {
-        setId(id);
+    /**
+     * Constructor para el uso normal: pasa por los setters para validar los datos.
+     * No recibe el ID: lo asigna el DAO al guardar el adoptante.
+     */
+    public Adoptante(String nombre, String email, String telefono) {
         setNombre(nombre);
         setEmail(email);
         setTelefono(telefono);
     }
 
-    public String getId() {
+    public int getId() {
         return id;
     }
 
-    public void setId(String id) {
-        if (id == null || id.isBlank()) {
-            throw new IllegalArgumentException("El ID del adoptante no puede estar vacío");
+    public void setId(int id) {
+        if (id <= 0) {
+            throw new IllegalArgumentException("El ID del adoptante debe ser mayor que 0");
         }
         this.id = id;
     }

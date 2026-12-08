@@ -14,22 +14,26 @@ public interface AdopcionDao {
 
     // ---- CRUD ----
 
-    void crear(Adopcion adopcion) throws ProtectoraException;
+    /**
+     * Guarda la adopción y le asigna un ID nuevo (con setId).
+     * @return el ID generado
+     */
+    int crear(Adopcion adopcion) throws ProtectoraException;
 
     /** @throws EntidadNoEncontradaException si no existe ninguna adopción con ese ID */
-    Adopcion buscarPorId(String id) throws ProtectoraException;
+    Adopcion buscarPorId(int id) throws ProtectoraException;
 
     List<Adopcion> listarTodos() throws ProtectoraException;
 
     void actualizar(Adopcion adopcion) throws ProtectoraException;
 
-    void eliminar(String id) throws ProtectoraException;
+    void eliminar(int id) throws ProtectoraException;
 
     // ---- Operaciones no CRUD ----
 
     /** Adopciones realizadas por un adoptante. */
-    List<Adopcion> listarPorAdoptante(String adoptanteId) throws ProtectoraException;
+    List<Adopcion> listarPorAdoptante(int adoptanteId) throws ProtectoraException;
 
     /** Historial de adopciones de un animal. */
-    List<Adopcion> listarPorAnimal(String animalId) throws ProtectoraException;
+    List<Adopcion> listarPorAnimal(int animalId) throws ProtectoraException;
 }

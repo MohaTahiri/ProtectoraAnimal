@@ -6,6 +6,7 @@ import dao.AdoptanteDao;
 import dao.AdoptanteDaoJson;
 import dao.AnimalDao;
 import dao.AnimalDaoJson;
+import dao.GestorConexiones;
 import excepciones.EntidadNoEncontradaException;
 import excepciones.ProtectoraException;
 import modelo.Adopcion;
@@ -18,12 +19,17 @@ import servicio.SistemaFicheros;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
  * Demostración de la práctica:
+ *  - PostgreSQL: pool de conexiones y creación de tablas (Tema 5).
  *  - DAO con CRUD y operaciones propias, guardando en ficheros JSON con JSON-B.
  *  - Operaciones de sistema de ficheros (java.nio.file) fuera del DAO.
  */
@@ -31,9 +37,27 @@ public class Main {
 
     public static void main(String[] args) {
 
+        // ---- PostgreSQL: crear las tablas y comprobar la conexión (5.8 y 5.5.6) ----
+        try {
+            GestorConexiones.crearTablas();
+        } catch (SQLException ex) {
+            System.err.println("ERROR al crear las tablas: " + ex.getMessage());
+        }
+        // Cualquier objeto que implemente la interfaz AutoCloseable y se declare entre los paréntesis
+        // del try se cierra automáticamente al salir del bloque, tanto si termina con normalidad o como si
+        // se lanza una excepción.
+        try (Connection conexion = GestorConexiones.getConexion();
+             Statement sentencia = conexion.createStatement();
+             ResultSet resultado = sentencia.executeQuery(
+                     "SELECT COUNT(*) FROM animales")) {
+            if (resultado.next()) {
+                System.out.println("Animales en PostgreSQL: " + resultado.getInt(1) + "\n");
+            }
+        } catch (SQLException ex) {
+            System.err.println("ERROR: " + ex.getMessage());
+        } // aquí la conexión vuelve al pool, no se cierra
 
-
-
+        // ---- Ficheros JSON ----
         Path datos = Path.of("datos");
 
         // Se declaran con el tipo de la interfaz: el Main no sabe que por debajo hay JSON
@@ -43,74 +67,75 @@ public class Main {
 
         try {
             // Partimos siempre de datos limpios para que la demo se pueda repetir
+            for (Adopcion a : adopciones.listarTodos()) {
+                adopciones.eliminar(a.getId());
+            }
             for (Animal a : animales.listarTodos()) {
                 animales.eliminar(a.getId());
             }
             for (Adoptante a : adoptantes.listarTodos()) {
                 adoptantes.eliminar(a.getId());
             }
-            for (Adopcion a : adopciones.listarTodos()) {
-                adopciones.eliminar(a.getId());
-            }
 
             System.out.println("=== CREATE ===");
-            animales.crear(new Animal("A1", "Toby", Especie.PERRO, 3,
+            // Los objetos se crean SIN ID: crear() lo asigna y lo devuelve
+            int toby = animales.crear(new Animal("Toby", Especie.PERRO, 3,
                     EstadoSalud.SANO, TipoRegistro.RESCATADO, true));
-            animales.crear(new Animal("A2", "Misi", Especie.GATO, 2,
+            int misi = animales.crear(new Animal("Misi", Especie.GATO, 2,
                     EstadoSalud.EN_TRATAMIENTO, TipoRegistro.ENTREGADO_POR_DUENO, true));
-            animales.crear(new Animal("A3", "Luna", Especie.PERRO, 5,
+            int luna = animales.crear(new Animal("Luna", Especie.PERRO, 5,
                     EstadoSalud.SANO, TipoRegistro.NACIDO_EN_PROTECTORA, false));
 
-            adoptantes.crear(new Adoptante("P1", "Ana Pérez", "ana@correo.com", "600111222"));
-            adoptantes.crear(new Adoptante("P2", "Luis Gómez", "luis@correo.com", "600333444"));
+            int ana = adoptantes.crear(new Adoptante("Ana Pérez", "ana@correo.com", "600111222"));
+            adoptantes.crear(new Adoptante("Luis Gómez", "luis@correo.com", "600333444"));
 
-            adopciones.crear(new Adopcion("D1", "A1", "P1", LocalDate.of(2026, 10, 26), "Primera adopción"));
-            adopciones.crear(new Adopcion("D2", "A3", "P1", LocalDate.of(2026, 10, 27), "Segunda adopción"));
+            int primeraAdopcion = adopciones.crear(new Adopcion(toby, ana,
+                    LocalDate.of(2026, 10, 26), "Primera adopción"));
+            adopciones.crear(new Adopcion(luna, ana,
+                    LocalDate.of(2026, 10, 27), "Segunda adopción"));
 
             for (Animal a : animales.listarTodos()) {
                 System.out.println(a);
             }
 
             System.out.println("\n=== READ ===");
-            System.out.println(animales.buscarPorId("A1"));
-            System.out.println(adopciones.buscarPorId("D1"));
+            System.out.println(animales.buscarPorId(toby));
+            System.out.println(adopciones.buscarPorId(primeraAdopcion));
 
             System.out.println("\n=== UPDATE ===");
-            Animal misi = animales.buscarPorId("A2");
-            misi.setEstadoSalud(EstadoSalud.SANO);
-            animales.actualizar(misi);
-            System.out.println("Actualizado: " + animales.buscarPorId("A2"));
+            Animal animalMisi = animales.buscarPorId(misi);
+            animalMisi.setEstadoSalud(EstadoSalud.SANO);
+            animales.actualizar(animalMisi);
+            System.out.println("Actualizado: " + animales.buscarPorId(misi));
 
             System.out.println("\n=== OPERACIONES NO CRUD ===");
             System.out.println("Perros: " + animales.buscarPorEspecie(Especie.PERRO).size());
             System.out.println("Disponibles: " + animales.listarDisponibles().size());
             System.out.println("Sanos: " + animales.buscarPorEstadoSalud(EstadoSalud.SANO).size());
             System.out.println("Por email: " + adoptantes.buscarPorEmail("LUIS@correo.com"));
-            System.out.println("Adopciones de P1: " + adopciones.listarPorAdoptante("P1").size());
-            System.out.println("Adopciones de A1: " + adopciones.listarPorAnimal("A1").size());
+            System.out.println("Adopciones de Ana: " + adopciones.listarPorAdoptante(ana).size());
+            System.out.println("Adopciones de Toby: " + adopciones.listarPorAnimal(toby).size());
 
             System.out.println("\n=== DELETE ===");
-            animales.eliminar("A2");
+            animales.eliminar(misi);
             System.out.println("Animales restantes: " + animales.listarTodos().size());
 
             System.out.println("\n=== ERRORES CONTROLADOS ===");
             // Buscar algo que no existe: el DAO lanza EntidadNoEncontradaException
             try {
-                animales.buscarPorId("A99");
+                animales.buscarPorId(99);
             } catch (EntidadNoEncontradaException e) {
                 System.out.println("Capturado: " + e.getMessage());
             }
-            // Crear un ID repetido: el DAO lanza DatosInvalidosException
+            // Email repetido: el DAO lanza DatosInvalidosException
             try {
-                animales.crear(new Animal("A1", "Otro", Especie.GATO, 1,
-                        EstadoSalud.SANO, TipoRegistro.OTRO, true));
+                adoptantes.crear(new Adoptante("Otra Ana", "ana@correo.com", "600999999"));
             } catch (ProtectoraException e) {
                 System.out.println("Capturado: " + e.getMessage());
             }
             // Dato no válido en el Java Bean: el setter lanza IllegalArgumentException (unchecked)
             try {
-                new Animal("A4", "Rex", Especie.PERRO, -3,
-                        EstadoSalud.SANO, TipoRegistro.OTRO, true);
+                new Animal("Rex", Especie.PERRO, -3, EstadoSalud.SANO, TipoRegistro.OTRO, true);
             } catch (IllegalArgumentException e) {
                 System.out.println("Capturado: " + e.getMessage());
             }
@@ -135,5 +160,8 @@ public class Main {
                 System.err.println("Causa: " + e.getCause());
             }
         }
+
+        // Se cierra el pool una sola vez, al terminar la aplicación (5.5.6)
+        GestorConexiones.cerrar();
     }
 }

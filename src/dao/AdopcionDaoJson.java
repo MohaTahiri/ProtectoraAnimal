@@ -93,38 +93,51 @@ public class AdopcionDaoJson implements AdopcionDao {
     }
 
     /** Devuelve la posición en la lista del objeto con ese ID, o -1 si no está. */
-    private int buscarPosicion(List<Adopcion> lista, String id) {
+    private int buscarPosicion(List<Adopcion> lista, int id) {
         for (int i = 0; i < lista.size(); i++) {
-            if (lista.get(i).getId().equals(id)) {
+            if (lista.get(i).getId() == id) {
                 return i;
             }
         }
         return -1;
     }
 
-    private void comprobarNoNulo(Adopcion adopcion) throws DatosInvalidosException {
-        if (adopcion == null || adopcion.getId() == null) {
-            throw new DatosInvalidosException("La adopción y su ID son obligatorios");
+    /**
+     * Como en un fichero no hay base de datos que genere el ID,
+     * se calcula aquí: el mayor ID que exista + 1.
+     */
+    private int siguienteId(List<Adopcion> lista) {
+        int maximo = 0;
+        for (Adopcion a : lista) {
+            if (a.getId() > maximo) {
+                maximo = a.getId();
+            }
         }
+        return maximo + 1;
     }
 
-    // =====================================================================
+        // =====================================================================
     // CRUD
     // =====================================================================
 
     @Override
-    public void crear(Adopcion adopcion) throws ProtectoraException {
-        comprobarNoNulo(adopcion);
-        List<Adopcion> lista = leer();
-        if (buscarPosicion(lista, adopcion.getId()) != -1) {
-            throw new DatosInvalidosException("Ya existe una adopción con el ID " + adopcion.getId());
+    public int crear(Adopcion adopcion) throws ProtectoraException {
+        if (adopcion == null) {
+            throw new DatosInvalidosException("La adopción es obligatoria");
         }
+        if (adopcion.getId() != 0) {
+            throw new DatosInvalidosException("La adopción ya tiene ID (" + adopcion.getId() + "): usa actualizar()");
+        }
+        List<Adopcion> lista = leer();
+        int nuevoId = siguienteId(lista);
+        adopcion.setId(nuevoId);
         lista.add(adopcion);
         guardar(lista);
+        return nuevoId;
     }
 
     @Override
-    public Adopcion buscarPorId(String id) throws ProtectoraException {
+    public Adopcion buscarPorId(int id) throws ProtectoraException {
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
@@ -140,7 +153,9 @@ public class AdopcionDaoJson implements AdopcionDao {
 
     @Override
     public void actualizar(Adopcion adopcion) throws ProtectoraException {
-        comprobarNoNulo(adopcion);
+        if (adopcion == null || adopcion.getId() == 0) {
+            throw new DatosInvalidosException("La adopción no tiene ID: primero hay que crearla");
+        }
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, adopcion.getId());
         if (posicion == -1) {
@@ -151,7 +166,7 @@ public class AdopcionDaoJson implements AdopcionDao {
     }
 
     @Override
-    public void eliminar(String id) throws ProtectoraException {
+    public void eliminar(int id) throws ProtectoraException {
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
@@ -166,10 +181,10 @@ public class AdopcionDaoJson implements AdopcionDao {
     // =====================================================================
 
     @Override
-    public List<Adopcion> listarPorAdoptante(String adoptanteId) throws ProtectoraException {
+    public List<Adopcion> listarPorAdoptante(int adoptanteId) throws ProtectoraException {
         List<Adopcion> resultado = new ArrayList<>();
         for (Adopcion a : leer()) {
-            if (a.getAdoptanteId().equals(adoptanteId)) {
+            if (a.getAdoptanteId() == adoptanteId) {
                 resultado.add(a);
             }
         }
@@ -177,10 +192,10 @@ public class AdopcionDaoJson implements AdopcionDao {
     }
 
     @Override
-    public List<Adopcion> listarPorAnimal(String animalId) throws ProtectoraException {
+    public List<Adopcion> listarPorAnimal(int animalId) throws ProtectoraException {
         List<Adopcion> resultado = new ArrayList<>();
         for (Adopcion a : leer()) {
-            if (a.getAnimalId().equals(animalId)) {
+            if (a.getAnimalId() == animalId) {
                 resultado.add(a);
             }
         }

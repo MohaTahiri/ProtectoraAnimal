@@ -16,16 +16,20 @@ public interface AnimalDao {
 
     // ---- CRUD ----
 
-    void crear(Animal animal) throws ProtectoraException;
+    /**
+     * Guarda el animal y le asigna un ID nuevo (con setId).
+     * @return el ID generado
+     */
+    int crear(Animal animal) throws ProtectoraException;
 
     /** @throws EntidadNoEncontradaException si no existe ningún animal con ese ID */
-    Animal buscarPorId(String id) throws ProtectoraException;
+    Animal buscarPorId(int id) throws ProtectoraException;
 
     List<Animal> listarTodos() throws ProtectoraException;
 
     void actualizar(Animal animal) throws ProtectoraException;
 
-    void eliminar(String id) throws ProtectoraException;
+    void eliminar(int id) throws ProtectoraException;
 
     // ---- Operaciones no CRUD ----
 

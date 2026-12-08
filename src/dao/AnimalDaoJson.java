@@ -35,8 +35,7 @@ public class AnimalDaoJson implements AnimalDao {
      * List<Animal>.class, así que se crea una subclase anónima de ArrayList<Animal>
      * que sí recuerda el tipo, y getGenericSuperclass() se lo pasa a JSON-B.
      */
-    private static final Type TIPO_LISTA =
-            new ArrayList<Animal>() {}.getClass().getGenericSuperclass();
+    private static final Type TIPO_LISTA = new ArrayList<Animal>() {}.getClass().getGenericSuperclass();
 
     private final Path archivo;
 
@@ -95,38 +94,51 @@ public class AnimalDaoJson implements AnimalDao {
     }
 
     /** Devuelve la posición en la lista del objeto con ese ID, o -1 si no está. */
-    private int buscarPosicion(List<Animal> lista, String id) {
+    private int buscarPosicion(List<Animal> lista, int id) {
         for (int i = 0; i < lista.size(); i++) {
-            if (lista.get(i).getId().equals(id)) {
+            if (lista.get(i).getId() == id) {
                 return i;
             }
         }
         return -1;
     }
 
-    private void comprobarNoNulo(Animal animal) throws DatosInvalidosException {
-        if (animal == null || animal.getId() == null) {
-            throw new DatosInvalidosException("El animal y su ID son obligatorios");
+    /**
+     * Como en un fichero no hay base de datos que genere el ID,
+     * se calcula aquí: el mayor ID que exista + 1.
+     */
+    private int siguienteId(List<Animal> lista) {
+        int maximo = 0;
+        for (Animal a : lista) {
+            if (a.getId() > maximo) {
+                maximo = a.getId();
+            }
         }
+        return maximo + 1;
     }
 
-    // =====================================================================
+        // =====================================================================
     // CRUD
     // =====================================================================
 
     @Override
-    public void crear(Animal animal) throws ProtectoraException {
-        comprobarNoNulo(animal);
-        List<Animal> lista = leer();
-        if (buscarPosicion(lista, animal.getId()) != -1) {
-            throw new DatosInvalidosException("Ya existe un animal con el ID " + animal.getId());
+    public int crear(Animal animal) throws ProtectoraException {
+        if (animal == null) {
+            throw new DatosInvalidosException("El animal es obligatorio");
         }
+        if (animal.getId() != 0) {
+            throw new DatosInvalidosException("El animal ya tiene ID (" + animal.getId() + "): usa actualizar()");
+        }
+        List<Animal> lista = leer();
+        int nuevoId = siguienteId(lista);
+        animal.setId(nuevoId);
         lista.add(animal);
         guardar(lista);
+        return nuevoId;
     }
 
     @Override
-    public Animal buscarPorId(String id) throws ProtectoraException {
+    public Animal buscarPorId(int id) throws ProtectoraException {
         List<Animal> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
@@ -142,7 +154,9 @@ public class AnimalDaoJson implements AnimalDao {
 
     @Override
     public void actualizar(Animal animal) throws ProtectoraException {
-        comprobarNoNulo(animal);
+        if (animal == null || animal.getId() == 0) {
+            throw new DatosInvalidosException("El animal no tiene ID: primero hay que crearlo");
+        }
         List<Animal> lista = leer();
         int posicion = buscarPosicion(lista, animal.getId());
         if (posicion == -1) {
@@ -153,7 +167,7 @@ public class AnimalDaoJson implements AnimalDao {
     }
 
     @Override
-    public void eliminar(String id) throws ProtectoraException {
+    public void eliminar(int id) throws ProtectoraException {
         List<Animal> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {

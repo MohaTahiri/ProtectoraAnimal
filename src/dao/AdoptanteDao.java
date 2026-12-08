@@ -14,16 +14,20 @@ public interface AdoptanteDao {
 
     // ---- CRUD ----
 
-    void crear(Adoptante adoptante) throws ProtectoraException;
+    /**
+     * Guarda el adoptante y le asigna un ID nuevo (con setId).
+     * @return el ID generado
+     */
+    int crear(Adoptante adoptante) throws ProtectoraException;
 
     /** @throws EntidadNoEncontradaException si no existe ningún adoptante con ese ID */
-    Adoptante buscarPorId(String id) throws ProtectoraException;
+    Adoptante buscarPorId(int id) throws ProtectoraException;
 
     List<Adoptante> listarTodos() throws ProtectoraException;
 
     void actualizar(Adoptante adoptante) throws ProtectoraException;
 
-    void eliminar(String id) throws ProtectoraException;
+    void eliminar(int id) throws ProtectoraException;
 
     // ---- Operaciones no CRUD ----
 

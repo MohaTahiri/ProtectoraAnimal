@@ -10,7 +10,7 @@ public class Animal implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    private String id;
+    private int id;          // lo asigna el DAO al crear (0 = todavía no guardado)
     private String nombre;
     private Especie especie;
     private int edad;
@@ -22,10 +22,12 @@ public class Animal implements Serializable {
     public Animal() {
     }
 
-    /** Constructor para el uso normal: pasa por los setters para validar los datos. */
-    public Animal(String id, String nombre, Especie especie, int edad,
+    /**
+     * Constructor para el uso normal: pasa por los setters para validar los datos.
+     * No recibe el ID: lo asigna el DAO al guardar el animal.
+     */
+    public Animal(String nombre, Especie especie, int edad,
                   EstadoSalud estadoSalud, TipoRegistro tipoRegistro, boolean disponible) {
-        setId(id);
         setNombre(nombre);
         setEspecie(especie);
         setEdad(edad);
@@ -34,13 +36,13 @@ public class Animal implements Serializable {
         setDisponible(disponible);
     }
 
-    public String getId() {
+    public int getId() {
         return id;
     }
 
-    public void setId(String id) {
-        if (id == null || id.isBlank()) {
-            throw new IllegalArgumentException("El ID del animal no puede estar vacío");
+    public void setId(int id) {
+        if (id <= 0) {
+            throw new IllegalArgumentException("El ID del animal debe ser mayor que 0");
         }
         this.id = id;
     }

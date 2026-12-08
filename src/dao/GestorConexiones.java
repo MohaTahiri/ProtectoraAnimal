@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Properties;
 
 /**
@@ -53,5 +54,52 @@ public final class GestorConexiones {
     /** Se llama una vez, al cerrar la aplicación. */
     public static void cerrar() {
         POOL.close();
+    }
+
+    /**
+     * Crea las tablas si no existen (Tema 5, 5.8).
+     * Los ID son columnas de identidad: PostgreSQL les asigna un valor
+     * creciente en cada inserción (GENERATED ALWAYS AS IDENTITY).
+     * El orden importa: adopciones depende de animales y adoptantes.
+     */
+    public static void crearTablas() throws SQLException {
+        String tablaAnimales = """
+                CREATE TABLE IF NOT EXISTS animales (
+                    id            INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    nombre        VARCHAR(50) NOT NULL,
+                    especie       VARCHAR(20) NOT NULL,
+                    edad          INT NOT NULL CHECK (edad >= 0),
+                    estado_salud  VARCHAR(30),
+                    tipo_registro VARCHAR(30),
+                    disponible    BOOLEAN NOT NULL DEFAULT TRUE
+                )""";
+
+        String tablaAdoptantes = """
+                CREATE TABLE IF NOT EXISTS adoptantes (
+                    id       INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    nombre   VARCHAR(100) NOT NULL,
+                    email    VARCHAR(100) NOT NULL UNIQUE,
+                    telefono VARCHAR(20)
+                )""";
+
+        String tablaAdopciones = """
+                CREATE TABLE IF NOT EXISTS adopciones (
+                    id            INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    animal_id     INT NOT NULL,
+                    adoptante_id  INT NOT NULL,
+                    fecha         DATE NOT NULL,
+                    observaciones VARCHAR(255),
+                    CONSTRAINT fk_adopciones_animales
+                        FOREIGN KEY (animal_id) REFERENCES animales (id),
+                    CONSTRAINT fk_adopciones_adoptantes
+                        FOREIGN KEY (adoptante_id) REFERENCES adoptantes (id)
+                )""";
+
+        try (Connection conexion = getConexion();
+             Statement sentencia = conexion.createStatement()) {
+            sentencia.executeUpdate(tablaAnimales);
+            sentencia.executeUpdate(tablaAdoptantes);
+            sentencia.executeUpdate(tablaAdopciones);
+        }
     }
 }
