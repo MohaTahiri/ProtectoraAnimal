@@ -57,7 +57,8 @@ public final class GestorConexiones {
     }
 
     /**
-     * Crea las tablas si no existen (Tema 5, 5.8).
+     * Crea las tablas si no existen (Tema 5, 5.8) y el procedimiento
+     * almacenado contar_adopciones (5.17).
      * Los ID son columnas de identidad: PostgreSQL les asigna un valor
      * creciente en cada inserción (GENERATED ALWAYS AS IDENTITY).
      * El orden importa: adopciones depende de animales y adoptantes.
@@ -95,11 +96,26 @@ public final class GestorConexiones {
                         FOREIGN KEY (adoptante_id) REFERENCES adoptantes (id)
                 )""";
 
+        // Procedimiento almacenado en PL/pgSQL (5.17.1). El cuerpo va entre $$.
+        // Devuelve el número de adopciones de un adoptante en un parámetro INOUT.
+        String procedimiento = """
+                CREATE OR REPLACE PROCEDURE contar_adopciones(p_adoptante_id integer,
+                                                              INOUT p_total integer)
+                LANGUAGE plpgsql
+                AS $$
+                BEGIN
+                    SELECT count(*) INTO p_total
+                    FROM adopciones
+                    WHERE adoptante_id = p_adoptante_id;
+                END;
+                $$""";
+
         try (Connection conexion = getConexion();
              Statement sentencia = conexion.createStatement()) {
             sentencia.executeUpdate(tablaAnimales);
             sentencia.executeUpdate(tablaAdoptantes);
             sentencia.executeUpdate(tablaAdopciones);
+            sentencia.executeUpdate(procedimiento);
         }
     }
 }

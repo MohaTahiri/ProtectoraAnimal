@@ -36,4 +36,18 @@ public interface AdopcionDao {
 
     /** Historial de adopciones de un animal. */
     List<Adopcion> listarPorAnimal(int animalId) throws ProtectoraException;
+
+    /**
+     * Registra una adopción completa: comprueba que el animal esté disponible,
+     * crea la adopción y marca el animal como NO disponible.
+     * O se hace todo o no se hace nada.
+     *
+     * @return el ID de la adopción creada
+     * @throws EntidadNoEncontradaException si el animal no existe
+     * @throws excepciones.DatosInvalidosException si el animal ya no está disponible
+     */
+    int registrarAdopcion(Adopcion adopcion) throws ProtectoraException;
+
+    /** Número de adopciones realizadas por un adoptante. */
+    int contarAdopciones(int adoptanteId) throws ProtectoraException;
 }

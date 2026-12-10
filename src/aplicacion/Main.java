@@ -1,12 +1,6 @@
 package aplicacion;
 
-import dao.AdopcionDao;
-import dao.AdopcionDaoJson;
-import dao.AdoptanteDao;
-import dao.AdoptanteDaoJson;
-import dao.AnimalDao;
-import dao.AnimalDaoJson;
-import dao.GestorConexiones;
+import dao.*;
 import excepciones.EntidadNoEncontradaException;
 import excepciones.ProtectoraException;
 import modelo.Adopcion;
@@ -16,6 +10,8 @@ import modelo.Especie;
 import modelo.EstadoSalud;
 import modelo.TipoRegistro;
 import servicio.SistemaFicheros;
+import dao.AdopcionDaoJdbc;
+
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -56,6 +52,73 @@ public class Main {
         } catch (SQLException ex) {
             System.err.println("ERROR: " + ex.getMessage());
         } // aquí la conexión vuelve al pool, no se cierra
+
+        // ---- Prueba de los DAO JDBC (PostgreSQL) ----
+        AnimalDao animalesBD = new AnimalDaoJdbc();
+        AdoptanteDao adoptantesBD = new AdoptanteDaoJdbc();
+        AdopcionDao adopcionesBD = new AdopcionDaoJdbc();
+        try {
+            // Limpiar: primero adopciones, porque dependen de las otras dos tablas
+            for (Adopcion a : adopcionesBD.listarTodos()) {
+                adopcionesBD.eliminar(a.getId());
+            }
+            for (Animal a : animalesBD.listarTodos()) {
+                animalesBD.eliminar(a.getId());
+            }
+            for (Adoptante a : adoptantesBD.listarTodos()) {
+                adoptantesBD.eliminar(a.getId());
+            }
+
+            int rex = animalesBD.crear(new Animal("Rex", Especie.PERRO, 4,
+                    EstadoSalud.SANO, TipoRegistro.RESCATADO, true));
+            int marta = adoptantesBD.crear(new Adoptante("Marta Ruiz", "marta@correo.com", "611222333"));
+            int adopcion = adopcionesBD.crear(new Adopcion(rex, marta, LocalDate.now(), "Prueba JDBC"));
+
+            // Transacción (5.16): registrar una adopción completa
+            int luna = animalesBD.crear(new Animal("Luna", Especie.GATO, 2,
+                    EstadoSalud.SANO, TipoRegistro.RESCATADO, true));
+            int adopcionLuna = adopcionesBD.registrarAdopcion(
+                    new Adopcion(luna, marta, LocalDate.now(), "Con transacción"));
+            System.out.println("BD -> Adopción " + adopcionLuna + " registrada. Luna disponible: "
+                    + animalesBD.buscarPorId(luna).isDisponible());   // false
+
+            // Luna ya no está disponible: la transacción hace rollback
+            try {
+                adopcionesBD.registrarAdopcion(new Adopcion(luna, marta, LocalDate.now(), "Otra vez"));
+            } catch (ProtectoraException e) {
+                System.out.println("BD -> Capturado: " + e.getMessage());
+            }
+
+            // El adoptante 9999 no existe: falla el INSERT (23503) y se deshace todo
+            int nala = animalesBD.crear(new Animal("Nala", Especie.GATO, 1,
+                    EstadoSalud.SANO, TipoRegistro.RESCATADO, true));
+            try {
+                adopcionesBD.registrarAdopcion(new Adopcion(nala, 9999, LocalDate.now(), "Fallará"));
+            } catch (ProtectoraException e) {
+                System.out.println("BD -> Capturado: " + e.getMessage());
+            }
+            System.out.println("BD -> Nala sigue disponible tras el rollback: "
+                    + animalesBD.buscarPorId(nala).isDisponible());   // true
+            System.out.println("BD -> " + animalesBD.buscarPorId(rex));
+            System.out.println("BD -> " + adoptantesBD.buscarPorEmail("MARTA@correo.com"));
+            System.out.println("BD -> " + adopcionesBD.buscarPorId(adopcion));
+            System.out.println("BD -> Perros: " + animalesBD.buscarPorEspecie(Especie.PERRO).size());
+
+            // Errores que ahora detecta PostgreSQL
+            try {
+                adoptantesBD.crear(new Adoptante("Otra Marta", "marta@correo.com", "600000000"));
+            } catch (ProtectoraException e) {
+                System.out.println("BD -> Capturado: " + e.getMessage());   // 23505
+            }
+            try {
+                animalesBD.eliminar(rex);
+            } catch (ProtectoraException e) {
+                System.out.println("BD -> Capturado: " + e.getMessage());   // 23503
+            }
+            System.out.println();
+        } catch (ProtectoraException e) {
+            System.err.println("Error JDBC: " + e.getMessage());
+        }
 
         // ---- Ficheros JSON ----
         Path datos = Path.of("datos");

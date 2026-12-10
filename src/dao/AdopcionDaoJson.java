@@ -8,6 +8,7 @@ import jakarta.json.bind.JsonbBuilder;
 import jakarta.json.bind.JsonbConfig;
 import jakarta.json.bind.JsonbException;
 import modelo.Adopcion;
+import modelo.Animal;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -38,6 +39,9 @@ public class AdopcionDaoJson implements AdopcionDao {
 
     private final Path archivo;
 
+    /** Para consultar y actualizar el animal al registrar una adopción. */
+    private final AnimalDao animales;
+
     /**
      * Objeto JSON-B (Tema 4, 4.3.5). Se configura con formato (pretty print)
      * para que el fichero sea legible por personas (Tema 4, 4.3.4.1).
@@ -54,6 +58,7 @@ public class AdopcionDaoJson implements AdopcionDao {
             throw new IllegalArgumentException("El directorio no puede ser null");
         }
         this.archivo = directorio.resolve("adopciones.json");
+        this.animales = new AnimalDaoJson(directorio);
     }
 
     // =====================================================================
@@ -116,7 +121,7 @@ public class AdopcionDaoJson implements AdopcionDao {
         return maximo + 1;
     }
 
-        // =====================================================================
+    // =====================================================================
     // CRUD
     // =====================================================================
 
@@ -200,5 +205,30 @@ public class AdopcionDaoJson implements AdopcionDao {
             }
         }
         return resultado;
+    }
+
+    /**
+     * Con ficheros NO hay transacciones: si fallara al guardar el animal,
+     * la adopción ya estaría escrita. Es justo el problema que resuelven
+     * las transacciones de la base de datos (Tema 5, 5.16).
+     */
+    @Override
+    public int registrarAdopcion(Adopcion adopcion) throws ProtectoraException {
+        if (adopcion == null) {
+            throw new DatosInvalidosException("La adopción es obligatoria");
+        }
+        Animal animal = animales.buscarPorId(adopcion.getAnimalId());
+        if (!animal.isDisponible()) {
+            throw new DatosInvalidosException("El animal " + animal.getId() + " no está disponible");
+        }
+        int id = crear(adopcion);
+        animal.setDisponible(false);
+        animales.actualizar(animal);
+        return id;
+    }
+
+    @Override
+    public int contarAdopciones(int adoptanteId) throws ProtectoraException {
+        return listarPorAdoptante(adoptanteId).size();
     }
 }

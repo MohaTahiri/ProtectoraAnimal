@@ -7,17 +7,8 @@
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />
-    <orderEntry type="module-library">
-      <library name="gson-2.10">
-        <CLASSES>
-          <root url="jar://$MODULE_DIR$/lib/gson-2.10.jar!/" />
-        </CLASSES>
-        <JAVADOC />
-        <SOURCES />
-      </library>
-    </orderEntry>
+    <orderEntry type="library" name="zaxxer.HikariCP" level="project" />
     <orderEntry type="library" name="eclipse.yasson" level="project" />
     <orderEntry type="library" name="postgresql" level="project" />
-    <orderEntry type="library" name="zaxxer.HikariCP" level="project" />
   </component>
 </module>
