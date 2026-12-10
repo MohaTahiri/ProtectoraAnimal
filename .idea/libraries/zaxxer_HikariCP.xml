@@ -1,0 +1,11 @@
+<component name="libraryTable">
+  <library name="zaxxer.HikariCP" type="repository">
+    <properties maven-id="com.zaxxer:HikariCP:7.1.0" />
+    <CLASSES>
+      <root url="jar://$MAVEN_REPOSITORY$/com/zaxxer/HikariCP/7.1.0/HikariCP-7.1.0.jar!/" />
+      <root url="jar://$MAVEN_REPOSITORY$/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>

@@ -10,8 +10,6 @@ import modelo.Especie;
 import modelo.EstadoSalud;
 import modelo.TipoRegistro;
 import servicio.SistemaFicheros;
-import dao.AdopcionDaoJdbc;
-
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -25,7 +23,8 @@ import java.time.format.DateTimeFormatter;
 
 /**
  * Demostración de la práctica:
- *  - PostgreSQL: pool de conexiones y creación de tablas (Tema 5).
+ *  - PostgreSQL: pool de conexiones, creación de tablas, DAO JDBC,
+ *    transacción y procedimiento almacenado (Tema 5).
  *  - DAO con CRUD y operaciones propias, guardando en ficheros JSON con JSON-B.
  *  - Operaciones de sistema de ficheros (java.nio.file) fuera del DAO.
  */
@@ -103,6 +102,10 @@ public class Main {
             System.out.println("BD -> " + adoptantesBD.buscarPorEmail("MARTA@correo.com"));
             System.out.println("BD -> " + adopcionesBD.buscarPorId(adopcion));
             System.out.println("BD -> Perros: " + animalesBD.buscarPorEspecie(Especie.PERRO).size());
+
+            // Procedimiento almacenado (5.17)
+            System.out.println("BD -> Adopciones de Marta (procedimiento): "
+                    + adopcionesBD.contarAdopciones(marta));
 
             // Errores que ahora detecta PostgreSQL
             try {
