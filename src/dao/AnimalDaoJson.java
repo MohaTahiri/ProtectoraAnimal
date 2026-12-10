@@ -39,6 +39,9 @@ public class AnimalDaoJson implements AnimalDao {
 
     private final Path archivo;
 
+    /** Carpeta de los datos, para consultar las adopciones al borrar. */
+    private final Path directorio;
+
     /**
      * Objeto JSON-B (Tema 4, 4.3.5). Se configura con formato (pretty print)
      * para que el fichero sea legible por personas (Tema 4, 4.3.4.1).
@@ -54,6 +57,7 @@ public class AnimalDaoJson implements AnimalDao {
         if (directorio == null) {
             throw new IllegalArgumentException("El directorio no puede ser null");
         }
+        this.directorio = directorio;
         this.archivo = directorio.resolve("animales.json");
     }
 
@@ -139,6 +143,7 @@ public class AnimalDaoJson implements AnimalDao {
 
     @Override
     public Animal buscarPorId(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "del animal");
         List<Animal> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
@@ -168,10 +173,18 @@ public class AnimalDaoJson implements AnimalDao {
 
     @Override
     public void eliminar(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "del animal");
         List<Animal> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
             throw new EntidadNoEncontradaException("No existe un animal con el ID " + id);
+        }
+        // Simula la clave ajena de la base de datos: no se borra si tiene adopciones.
+        // El DAO de adopciones se crea aquí (y no en el constructor) para no crear
+        // un bucle: AdopcionDaoJson ya crea un AnimalDaoJson en su constructor.
+        if (!new AdopcionDaoJson(directorio).listarPorAnimal(id).isEmpty()) {
+            throw new DatosInvalidosException(
+                    "No se puede borrar el animal " + id + ": tiene adopciones registradas");
         }
         lista.remove(posicion);
         guardar(lista);
@@ -183,6 +196,7 @@ public class AnimalDaoJson implements AnimalDao {
 
     @Override
     public List<Animal> buscarPorEspecie(Especie especie) throws ProtectoraException {
+        Comprobaciones.noNulo(especie, "La especie");
         List<Animal> resultado = new ArrayList<>();
         for (Animal a : leer()) {
             if (a.getEspecie() == especie) {
@@ -205,6 +219,7 @@ public class AnimalDaoJson implements AnimalDao {
 
     @Override
     public List<Animal> buscarPorEstadoSalud(EstadoSalud estado) throws ProtectoraException {
+        Comprobaciones.noNulo(estado, "El estado de salud");
         List<Animal> resultado = new ArrayList<>();
         for (Animal a : leer()) {
             if (a.getEstadoSalud() == estado) {

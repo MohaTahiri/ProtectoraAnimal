@@ -39,8 +39,12 @@ public class AdopcionDaoJson implements AdopcionDao {
 
     private final Path archivo;
 
-    /** Para consultar y actualizar el animal al registrar una adopción. */
+    /**
+     * Para comprobar que existen el animal y el adoptante (como haría una
+     * clave ajena en la base de datos) y para actualizar el animal.
+     */
     private final AnimalDao animales;
+    private final AdoptanteDao adoptantes;
 
     /**
      * Objeto JSON-B (Tema 4, 4.3.5). Se configura con formato (pretty print)
@@ -59,6 +63,7 @@ public class AdopcionDaoJson implements AdopcionDao {
         }
         this.archivo = directorio.resolve("adopciones.json");
         this.animales = new AnimalDaoJson(directorio);
+        this.adoptantes = new AdoptanteDaoJson(directorio);
     }
 
     // =====================================================================
@@ -108,6 +113,20 @@ public class AdopcionDaoJson implements AdopcionDao {
     }
 
     /**
+     * Simula las claves ajenas de la base de datos: el animal y el adoptante
+     * de la adopción tienen que existir. Así JSON y JDBC se comportan igual.
+     */
+    private void comprobarReferencias(Adopcion adopcion) throws ProtectoraException {
+        try {
+            animales.buscarPorId(adopcion.getAnimalId());
+            adoptantes.buscarPorId(adopcion.getAdoptanteId());
+        } catch (EntidadNoEncontradaException | DatosInvalidosException e) {
+            throw new DatosInvalidosException("No existe el animal " + adopcion.getAnimalId()
+                    + " o el adoptante " + adopcion.getAdoptanteId(), e);
+        }
+    }
+
+    /**
      * Como en un fichero no hay base de datos que genere el ID,
      * se calcula aquí: el mayor ID que exista + 1.
      */
@@ -133,6 +152,7 @@ public class AdopcionDaoJson implements AdopcionDao {
         if (adopcion.getId() != 0) {
             throw new DatosInvalidosException("La adopción ya tiene ID (" + adopcion.getId() + "): usa actualizar()");
         }
+        comprobarReferencias(adopcion);
         List<Adopcion> lista = leer();
         int nuevoId = siguienteId(lista);
         adopcion.setId(nuevoId);
@@ -143,6 +163,7 @@ public class AdopcionDaoJson implements AdopcionDao {
 
     @Override
     public Adopcion buscarPorId(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "de la adopción");
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
@@ -161,6 +182,7 @@ public class AdopcionDaoJson implements AdopcionDao {
         if (adopcion == null || adopcion.getId() == 0) {
             throw new DatosInvalidosException("La adopción no tiene ID: primero hay que crearla");
         }
+        comprobarReferencias(adopcion);
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, adopcion.getId());
         if (posicion == -1) {
@@ -172,6 +194,7 @@ public class AdopcionDaoJson implements AdopcionDao {
 
     @Override
     public void eliminar(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "de la adopción");
         List<Adopcion> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
@@ -187,6 +210,7 @@ public class AdopcionDaoJson implements AdopcionDao {
 
     @Override
     public List<Adopcion> listarPorAdoptante(int adoptanteId) throws ProtectoraException {
+        Comprobaciones.id(adoptanteId, "del adoptante");
         List<Adopcion> resultado = new ArrayList<>();
         for (Adopcion a : leer()) {
             if (a.getAdoptanteId() == adoptanteId) {
@@ -198,6 +222,7 @@ public class AdopcionDaoJson implements AdopcionDao {
 
     @Override
     public List<Adopcion> listarPorAnimal(int animalId) throws ProtectoraException {
+        Comprobaciones.id(animalId, "del animal");
         List<Adopcion> resultado = new ArrayList<>();
         for (Adopcion a : leer()) {
             if (a.getAnimalId() == animalId) {
@@ -217,9 +242,17 @@ public class AdopcionDaoJson implements AdopcionDao {
         if (adopcion == null) {
             throw new DatosInvalidosException("La adopción es obligatoria");
         }
+        Comprobaciones.id(adopcion.getAnimalId(), "del animal");
+        Comprobaciones.id(adopcion.getAdoptanteId(), "del adoptante");
+
         Animal animal = animales.buscarPorId(adopcion.getAnimalId());
         if (!animal.isDisponible()) {
             throw new DatosInvalidosException("El animal " + animal.getId() + " no está disponible");
+        }
+        try {
+            adoptantes.buscarPorId(adopcion.getAdoptanteId());
+        } catch (EntidadNoEncontradaException e) {
+            throw new DatosInvalidosException("No existe el adoptante " + adopcion.getAdoptanteId(), e);
         }
         int id = crear(adopcion);
         animal.setDisponible(false);
@@ -229,6 +262,8 @@ public class AdopcionDaoJson implements AdopcionDao {
 
     @Override
     public int contarAdopciones(int adoptanteId) throws ProtectoraException {
+        Comprobaciones.id(adoptanteId, "del adoptante");
+        adoptantes.buscarPorId(adoptanteId);   // si no existe: EntidadNoEncontradaException, como el procedimiento
         return listarPorAdoptante(adoptanteId).size();
     }
 }

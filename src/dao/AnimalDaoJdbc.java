@@ -113,6 +113,7 @@ public class AnimalDaoJdbc implements AnimalDao {
 
     @Override
     public Animal buscarPorId(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "del animal");
         String consulta = "SELECT " + COLUMNAS + " FROM animales WHERE id = ?";
 
         try (Connection conexion = GestorConexiones.getConexion();
@@ -178,6 +179,7 @@ public class AnimalDaoJdbc implements AnimalDao {
 
     @Override
     public void eliminar(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "del animal");
         String borrado = "DELETE FROM animales WHERE id = ?";
 
         try (Connection conexion = GestorConexiones.getConexion();
@@ -204,6 +206,7 @@ public class AnimalDaoJdbc implements AnimalDao {
 
     @Override
     public List<Animal> buscarPorEspecie(Especie especie) throws ProtectoraException {
+        Comprobaciones.noNulo(especie, "La especie");
         String consulta = "SELECT " + COLUMNAS + " FROM animales WHERE especie = ? ORDER BY id";
 
         try (Connection conexion = GestorConexiones.getConexion();
@@ -233,6 +236,7 @@ public class AnimalDaoJdbc implements AnimalDao {
 
     @Override
     public List<Animal> buscarPorEstadoSalud(EstadoSalud estado) throws ProtectoraException {
+        Comprobaciones.noNulo(estado, "El estado de salud");
         String consulta = "SELECT " + COLUMNAS + " FROM animales WHERE estado_salud = ? ORDER BY id";
 
         try (Connection conexion = GestorConexiones.getConexion();

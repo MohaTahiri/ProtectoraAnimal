@@ -86,6 +86,7 @@ public class AdoptanteDaoJdbc implements AdoptanteDao {
 
     @Override
     public Adoptante buscarPorId(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "del adoptante");
         String consulta = "SELECT " + COLUMNAS + " FROM adoptantes WHERE id = ?";
 
         try (Connection conexion = GestorConexiones.getConexion();
@@ -153,6 +154,7 @@ public class AdoptanteDaoJdbc implements AdoptanteDao {
 
     @Override
     public void eliminar(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "del adoptante");
         String borrado = "DELETE FROM adoptantes WHERE id = ?";
 
         try (Connection conexion = GestorConexiones.getConexion();

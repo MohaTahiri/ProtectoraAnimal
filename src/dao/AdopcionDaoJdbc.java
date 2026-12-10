@@ -103,6 +103,7 @@ public class AdopcionDaoJdbc implements AdopcionDao {
 
     @Override
     public Adopcion buscarPorId(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "de la adopción");
         String consulta = "SELECT " + COLUMNAS + " FROM adopciones WHERE id = ?";
 
         try (Connection conexion = GestorConexiones.getConexion();
@@ -168,6 +169,7 @@ public class AdopcionDaoJdbc implements AdopcionDao {
 
     @Override
     public void eliminar(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "de la adopción");
         String borrado = "DELETE FROM adopciones WHERE id = ?";
 
         try (Connection conexion = GestorConexiones.getConexion();
@@ -189,6 +191,7 @@ public class AdopcionDaoJdbc implements AdopcionDao {
 
     @Override
     public List<Adopcion> listarPorAdoptante(int adoptanteId) throws ProtectoraException {
+        Comprobaciones.id(adoptanteId, "del adoptante");
         String consulta = "SELECT " + COLUMNAS + " FROM adopciones WHERE adoptante_id = ? ORDER BY fecha";
 
         try (Connection conexion = GestorConexiones.getConexion();
@@ -205,6 +208,7 @@ public class AdopcionDaoJdbc implements AdopcionDao {
 
     @Override
     public List<Adopcion> listarPorAnimal(int animalId) throws ProtectoraException {
+        Comprobaciones.id(animalId, "del animal");
         String consulta = "SELECT " + COLUMNAS + " FROM adopciones WHERE animal_id = ? ORDER BY fecha";
 
         try (Connection conexion = GestorConexiones.getConexion();
@@ -235,6 +239,8 @@ public class AdopcionDaoJdbc implements AdopcionDao {
         if (adopcion == null) {
             throw new DatosInvalidosException("La adopción es obligatoria");
         }
+        Comprobaciones.id(adopcion.getAnimalId(), "del animal");
+        Comprobaciones.id(adopcion.getAdoptanteId(), "del adoptante");
 
         try (Connection conexion = GestorConexiones.getConexion()) {
             // Desactivamos el autocommit: a partir de aquí controlamos la transacción
@@ -331,10 +337,13 @@ public class AdopcionDaoJdbc implements AdopcionDao {
     /**
      * Llama al procedimiento almacenado contar_adopciones, que devuelve el
      * resultado en un parámetro INOUT (5.17.1.3).
+     * Si el adoptante no existe, el procedimiento lanza el estado SQL P0002
+     * y aquí se traduce a EntidadNoEncontradaException.
      * En PostgreSQL los procedimientos se llaman con CALL, SIN llaves (5.17.1).
      */
     @Override
     public int contarAdopciones(int adoptanteId) throws ProtectoraException {
+        Comprobaciones.id(adoptanteId, "del adoptante");
         try (Connection conexion = GestorConexiones.getConexion();
              CallableStatement sentencia = conexion.prepareCall("CALL contar_adopciones(?, ?)")) {
 
@@ -345,6 +354,10 @@ public class AdopcionDaoJdbc implements AdopcionDao {
 
             return sentencia.getInt(2);
         } catch (SQLException e) {
+            // Error lanzado por el propio procedimiento con RAISE EXCEPTION (P0002)
+            if ("P0002".equals(e.getSQLState())) {
+                throw new EntidadNoEncontradaException("No existe un adoptante con el ID " + adoptanteId, e);
+            }
             throw new ProtectoraException("Error al ejecutar el procedimiento contar_adopciones", e);
         }
     }

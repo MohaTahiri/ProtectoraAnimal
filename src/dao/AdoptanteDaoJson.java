@@ -38,6 +38,9 @@ public class AdoptanteDaoJson implements AdoptanteDao {
 
     private final Path archivo;
 
+    /** Carpeta de los datos, para consultar las adopciones al borrar. */
+    private final Path directorio;
+
     /**
      * Objeto JSON-B (Tema 4, 4.3.5). Se configura con formato (pretty print)
      * para que el fichero sea legible por personas (Tema 4, 4.3.4.1).
@@ -53,6 +56,7 @@ public class AdoptanteDaoJson implements AdoptanteDao {
         if (directorio == null) {
             throw new IllegalArgumentException("El directorio no puede ser null");
         }
+        this.directorio = directorio;
         this.archivo = directorio.resolve("adoptantes.json");
     }
 
@@ -143,6 +147,7 @@ public class AdoptanteDaoJson implements AdoptanteDao {
 
     @Override
     public Adoptante buscarPorId(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "del adoptante");
         List<Adoptante> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
@@ -172,10 +177,18 @@ public class AdoptanteDaoJson implements AdoptanteDao {
 
     @Override
     public void eliminar(int id) throws ProtectoraException {
+        Comprobaciones.id(id, "del adoptante");
         List<Adoptante> lista = leer();
         int posicion = buscarPosicion(lista, id);
         if (posicion == -1) {
             throw new EntidadNoEncontradaException("No existe un adoptante con el ID " + id);
+        }
+        // Simula la clave ajena de la base de datos: no se borra si tiene adopciones.
+        // El DAO de adopciones se crea aquí (y no en el constructor) para no crear
+        // un bucle: AdopcionDaoJson ya crea un AdoptanteDaoJson en su constructor.
+        if (!new AdopcionDaoJson(directorio).listarPorAdoptante(id).isEmpty()) {
+            throw new DatosInvalidosException(
+                    "No se puede borrar el adoptante " + id + ": tiene adopciones registradas");
         }
         lista.remove(posicion);
         guardar(lista);

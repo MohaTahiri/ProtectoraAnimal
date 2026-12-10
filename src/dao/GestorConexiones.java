@@ -2,6 +2,7 @@ package dao;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -51,6 +52,28 @@ public final class GestorConexiones {
         return POOL.getConnection();
     }
 
+    /**
+     * Estado actual del pool, para las pruebas (5.5.6): conexiones en uso,
+     * libres, totales e hilos esperando una conexión libre.
+     */
+    public static String estado() {
+        HikariPoolMXBean pool = POOL.getHikariPoolMXBean();
+        return "activas=" + pool.getActiveConnections()
+                + ", libres=" + pool.getIdleConnections()
+                + ", total=" + pool.getTotalConnections()
+                + ", esperando=" + pool.getThreadsAwaitingConnection();
+    }
+
+    /** Conexiones en uso ahora mismo (prestadas y aún no devueltas al pool). */
+    public static int conexionesActivas() {
+        return POOL.getHikariPoolMXBean().getActiveConnections();
+    }
+
+    /** Máximo de conexiones que puede tener abiertas el pool. */
+    public static int tamanoMaximo() {
+        return POOL.getMaximumPoolSize();
+    }
+
     /** Se llama una vez, al cerrar la aplicación. */
     public static void cerrar() {
         POOL.close();
@@ -98,12 +121,19 @@ public final class GestorConexiones {
 
         // Procedimiento almacenado en PL/pgSQL (5.17.1). El cuerpo va entre $$.
         // Devuelve el número de adopciones de un adoptante en un parámetro INOUT.
+        // Si el adoptante no existe lanza un error con el estado SQL P0002
+        // (no_data_found), que Java traduce a EntidadNoEncontradaException.
         String procedimiento = """
                 CREATE OR REPLACE PROCEDURE contar_adopciones(p_adoptante_id integer,
                                                               INOUT p_total integer)
                 LANGUAGE plpgsql
                 AS $$
                 BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM adoptantes WHERE id = p_adoptante_id) THEN
+                        RAISE EXCEPTION 'No existe el adoptante %', p_adoptante_id
+                            USING ERRCODE = 'P0002';
+                    END IF;
+
                     SELECT count(*) INTO p_total
                     FROM adopciones
                     WHERE adoptante_id = p_adoptante_id;
